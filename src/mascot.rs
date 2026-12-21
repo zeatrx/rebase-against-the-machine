@@ -73,7 +73,11 @@ impl Workbench {
         let mascot = prefs.mascot;
         let pixel = prefs.pixel_art;
         let custom = prefs.use_custom_icon;
-        let art = if !custom && matches!(mascot, Mascot::Sprout | Mascot::Bloom | Mascot::Snooze) {
+        let art = if !custom
+            && matches!(
+                mascot,
+                Mascot::Sprout | Mascot::Bloom | Mascot::Snooze | Mascot::Twig
+            ) {
             let id = mascot.icon_name();
             if pixel {
                 Some(pixel::sprite(id, Some(mood)))
@@ -117,14 +121,23 @@ impl Workbench {
                 cr.scale(w as f64 / 128., h as f64 / 128.);
                 if let Some(sprite) = &art {
                     let _ = cr.save();
-                    pose(cr, mood, t, pixel.then_some(w));
-                    let scale = 128. / f64::from(sprite.width());
-                    cr.scale(scale, scale);
-                    cr.set_source_pixbuf(sprite, 0., 0.);
-                    if pixel {
-                        cr.source().set_filter(cairo::Filter::Nearest);
+                    let paint = || {
+                        let _ = cr.save();
+                        let scale = 128. / f64::from(sprite.width());
+                        cr.scale(scale, scale);
+                        cr.set_source_pixbuf(sprite, 0., 0.);
+                        if pixel {
+                            cr.source().set_filter(cairo::Filter::Nearest);
+                        }
+                        let _ = cr.paint();
+                        let _ = cr.restore();
+                    };
+                    if mascot == Mascot::Twig && !custom {
+                        swing(cr, mood, t, pixel.then_some(w), paint);
+                    } else {
+                        pose(cr, mood, t, pixel.then_some(w));
+                        paint();
                     }
-                    let _ = cr.paint();
                     if !pixel && !custom {
                         cr.push_group();
                         face(cr, mascot, mood);
@@ -138,6 +151,61 @@ impl Workbench {
             crate::feedback::animate(&layer, &area, progress, Some(image));
         }
     }
+}
+
+fn snap(d: f64, width: i32) -> f64 {
+    (d * f64::from(width) / 128.).round() * 128. / f64::from(width)
+}
+
+fn swing(cr: &Context, mood: Mood, t: f64, pixel_width: Option<i32>, paint: impl Fn()) {
+    let pulse = smooth(t * 4.) * smooth((1. - t) * 2.5);
+    let beat = (t * TAU * 2.).sin() * pulse;
+    let hop = smooth((t - 0.08) * 5.) * smooth((0.58 - t) * 4.);
+    let (sway, lift) = match mood {
+        Mood::Cheer => (0.13 * beat, 0.16 * hop),
+        Mood::Oops => (
+            0.16 * (t * TAU * 3.).sin() * (1. - t).powi(2),
+            -0.03 * pulse,
+        ),
+        Mood::Wink => (0.16 * pulse, 0.04 * pulse),
+        Mood::Love => (0.12 * beat, 0.07 * beat * beat),
+        Mood::Surprise => (0., 0.19 * hop),
+        Mood::Dance => (0.21 * beat, 0.08 * beat * beat),
+        Mood::Nap => (-0.08 * pulse, -0.05 * pulse),
+    };
+    // Both avatar sizes (32 and 64) meet this cut on a whole pixel.
+    const GRIP: f64 = 36.;
+    let band = |top, bottom| {
+        cr.rectangle(0., top, 128., bottom - top);
+        cr.clip();
+    };
+    let _ = cr.save();
+    band(0., GRIP);
+    paint();
+    let _ = cr.restore();
+
+    let bend = |bottom, shear, stretch| {
+        band(GRIP, bottom);
+        cr.translate(0., GRIP);
+        cr.transform(cairo::Matrix::new(1., 0., shear, stretch, 0., 0.));
+        cr.translate(0., -GRIP);
+    };
+    if let Some(w) = pixel_width {
+        // Stretch only the arms so the pixel face moves as a single piece.
+        const SHOULDERS: f64 = 52.;
+        let dx = snap((44. * sway).max(-5.5), w);
+        let dy = snap(-44. * lift, w);
+        let span = SHOULDERS - GRIP;
+        let _ = cr.save();
+        bend(SHOULDERS + dy, dx / span, 1. + dy / span);
+        paint();
+        let _ = cr.restore();
+        band(SHOULDERS + dy, 128.);
+        cr.translate(dx, dy);
+    } else {
+        bend(128., sway, 1. - lift);
+    }
+    paint();
 }
 
 fn pose(cr: &Context, mood: Mood, t: f64, pixel_width: Option<i32>) {
@@ -163,8 +231,7 @@ fn pose(cr: &Context, mood: Mood, t: f64, pixel_width: Option<i32>) {
     };
     if let Some(w) = pixel_width {
         // Keep sprite edges on whole pixels instead of resampling a rotation.
-        let snap = |d: f64| (d * f64::from(w) / 128.).round() * 128. / f64::from(w);
-        cr.translate(snap(x), snap(y));
+        cr.translate(snap(x, w), snap(y, w));
         return;
     }
     let squash = if matches!(mood, Mood::Cheer | Mood::Surprise) {
@@ -187,6 +254,13 @@ fn circle(cr: &Context, x: f64, y: f64, radius: f64) {
 }
 
 fn face(cr: &Context, mascot: Mascot, mood: Mood) {
+    if mascot == Mascot::Twig {
+        // Match the head group in ratm-twig.svg.
+        cr.translate(46., 83.);
+        cr.rotate(-12_f64.to_radians());
+        cr.scale(0.64, 0.64);
+        cr.translate(-64., -66.);
+    }
     let mask = match mascot {
         Mascot::Bloom => (0.61, 0.31, 0.36),
         Mascot::Snooze => (0.35, 0.35, 0.49),
@@ -240,6 +314,7 @@ fn face(cr: &Context, mascot: Mascot, mood: Mood) {
     }
     match mascot {
         Mascot::Bloom | Mascot::Snooze => cr.set_source_rgb(1., 0.95, 0.86),
+        Mascot::Twig => cr.set_source_rgb(1., 0.945, 0.824),
         _ => cr.set_source_rgb(1., 0.89, 0.70),
     }
     cr.rectangle(47., 83., 34., 19.);

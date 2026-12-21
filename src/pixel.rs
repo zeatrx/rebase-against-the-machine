@@ -36,19 +36,39 @@ fn color(id: &str, key: u8) -> u32 {
     }
 }
 
-// The three sloths share a 22×22 face grid. Snooze's cap shifts its eyes down.
-fn expression(mood: Mood, x: usize, y: usize, sleepy: bool) -> Option<u8> {
-    let eye_y = 10 + usize::from(sleepy);
-    if (eye_y..eye_y + 3).contains(&y) && ((4..9).contains(&x) || (13..18).contains(&x)) {
+fn expression(id: &str, mood: Mood, x: usize, y: usize) -> Option<u8> {
+    // Twig's smaller face sits below the branch, left of center.
+    let twig = id == "ratm-twig";
+    let (eye_y, left, right) = if twig {
+        (13, 5, 10)
+    } else {
+        (10 + usize::from(id == "ratm-snooze"), 6, 15)
+    };
+    let eye = if x < (left + right) / 2 { left } else { right };
+    if !twig && (eye_y..eye_y + 3).contains(&y) && x.abs_diff(eye) == 2 {
+        return Some(b'm');
+    }
+    if (eye_y..eye_y + 3).contains(&y) && x.abs_diff(eye) <= 1 {
         let rows = match mood {
-            Mood::Oops => ["mXmXm", "mmXmm", "mXmXm"],
-            Mood::Love => ["mpmpm", "mpppm", "mmpmm"],
-            Mood::Nap => ["mmmmm", "mXmXm", "mmXmm"],
-            Mood::Wink if x < 9 => ["mWXmm", "mXXXm", "mXXXm"],
-            Mood::Surprise => ["mWWWm", "mWXWm", "mWWWm"],
-            _ => ["mmXmm", "mXmXm", "mmmmm"],
+            Mood::Oops => ["XmX", "mXm", "XmX"],
+            Mood::Love => ["pmp", "ppp", "mpm"],
+            Mood::Nap => ["mmm", "XmX", "mXm"],
+            Mood::Wink if eye == left => ["WXm", "XXX", "XXX"],
+            Mood::Surprise => ["WWW", "WXW", "WWW"],
+            _ => ["mXm", "XmX", "mmm"],
         };
-        return Some(rows[y - eye_y].as_bytes()[(x - 4) % 9]);
+        return Some(rows[y - eye_y].as_bytes()[x + 1 - eye]);
+    }
+    if twig {
+        if (6..10).contains(&x) && (17..19).contains(&y) {
+            let rows = match mood {
+                Mood::Oops => ["CXXC", "XCCX"],
+                Mood::Surprise | Mood::Nap => ["CXXC", "CXXC"],
+                _ => ["XXXX", "CppC"],
+            };
+            return Some(rows[y - 17].as_bytes()[x - 6]);
+        }
+        return None;
     }
     if (8..14).contains(&x) && (15..18).contains(&y) {
         let rows = match mood {
@@ -72,7 +92,7 @@ pub fn sprite(id: &str, mood: Option<Mood>) -> Pixbuf {
     let mut rgba = Vec::new();
     for (i, key) in rows.lines().flat_map(str::bytes).enumerate() {
         let key = mood
-            .and_then(|m| expression(m, i % 22, i / 22, id == "ratm-snooze"))
+            .and_then(|m| expression(id, m, i % 22, i / 22))
             .unwrap_or(key);
         let pixel = if key == b'.' {
             0

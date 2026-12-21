@@ -303,6 +303,18 @@ fn edit_save_and_run() {
         ide.logo.icon_name().as_deref(),
         Some(Mascot::Pikachu.icon_name())
     );
+    find("mascot-favorite")
+        .downcast::<gtk::ToggleButton>()
+        .unwrap()
+        .set_active(true);
+    assert_eq!(
+        ide.logo.paintable().and_downcast::<gtk::gdk::Texture>(),
+        appearance.prefs.borrow().favorite
+    );
+    find("mascot-twig")
+        .downcast::<gtk::ToggleButton>()
+        .unwrap()
+        .set_active(true);
     find("custom-icon")
         .downcast::<gtk::ToggleButton>()
         .unwrap()
@@ -387,7 +399,7 @@ fn edit_save_and_run() {
             .save_to_png_bytes()
     );
     assert_eq!(saved.theme, Theme::Paper);
-    assert_eq!(saved.mascot, Mascot::Pikachu);
+    assert_eq!(saved.mascot, Mascot::Twig);
     assert_eq!(saved.size, 18);
     assert_eq!(saved.wrap, Wrap::Always);
     assert_eq!(saved.tab_width, 2);
@@ -668,19 +680,29 @@ fn check_avatar(ide: &Rc<Workbench>, context: &glib::MainContext) {
     let frames = gtk::Snapshot::new();
     let paint = gtk::WidgetPaintable::new(Some(&layer));
     frames.scale(2., 2.);
-    for (row, mascot) in [Mascot::Sprout, Mascot::Bloom, Mascot::Snooze]
-        .into_iter()
-        .enumerate()
+    for (row, (mascot, pixel)) in [
+        (Mascot::Sprout, false),
+        (Mascot::Bloom, false),
+        (Mascot::Snooze, true),
+        (Mascot::Twig, false),
+        (Mascot::Twig, true),
+    ]
+    .into_iter()
+    .enumerate()
     {
         ide.appearance.change(|p| {
             p.mascot = mascot;
-            p.pixel_art = row == 2;
+            p.pixel_art = pixel;
         });
-        for (col, mood) in ["Wink", "Love", "Surprise", "Dance", "Nap"]
+        for (col, mood) in ["Wink", "Love", "Surprise", "Dance", "Nap", "Cheer", "Oops"]
             .iter()
             .enumerate()
         {
-            button.emit_clicked();
+            match *mood {
+                "Cheer" => ide.status_feedback(true),
+                "Oops" => ide.status_feedback(false),
+                _ => button.emit_clicked(),
+            }
             assert_eq!(
                 layer.last_child().unwrap().widget_name(),
                 format!("avatar-{mood}")
@@ -692,7 +714,15 @@ fn check_avatar(ide: &Rc<Workbench>, context: &glib::MainContext) {
                 col as f32 * 38.,
                 row as f32 * 38.,
             ));
-            paint.snapshot(&frames, 32., 32.);
+            wait_until(context, || {
+                let frame = gtk::Snapshot::new();
+                paint.snapshot(&frame, 32., 32.);
+                if let Some(node) = frame.to_node() {
+                    frames.append_node(&node);
+                    return true;
+                }
+                false
+            });
             frames.restore();
         }
     }

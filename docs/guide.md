@@ -67,9 +67,10 @@ Choose **Apply** to save, **Cancel** or **Escape** to undo the preview, or
   and a matching avatar reaction to runs, tests, debugging, package installs,
   Ruff, explicit saves, renames, history restores and Git changes. Animated
   stars, hearts, notes and other accents frame every avatar. Imported icons
-  bob and tilt, and the sloths change expression. Stopping a run is silent.
+  bob and tilt, and the sloths change expression. Twig swings from a branch.
+  Stopping a run is silent.
   Disabling desktop animations also turns these effects off.
-- **Choose your icon** offers Sprout, Bloom, Snooze, Pikachu and Eevee offline for the
+- **Choose your avatar** offers Sprout, Bloom, Snooze, Twig, Pikachu and Eevee offline for the
   title bar and empty editor. **Import icon…** accepts a local image (PNG,
   JPEG, SVG or another supported format, up to 8 MiB). **Apply** saves a
   128×128 copy. Choose **Remove custom** to discard it. The GNOME launcher

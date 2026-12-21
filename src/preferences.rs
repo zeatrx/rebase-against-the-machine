@@ -275,21 +275,11 @@ impl Appearance {
             image
         };
         let prefs = self.prefs.borrow();
-        let mut options = Mascot::BUILT_INS.to_vec();
-        if prefs.favorite.is_some() {
-            options.push((Mascot::Favorite, &prefs.favorite_name));
-        }
         let grid = self.choices(
             "mascot",
-            &options,
+            &Mascot::BUILT_INS,
             prefs.mascot,
-            |mascot| {
-                let favorite = prefs
-                    .favorite
-                    .as_ref()
-                    .filter(|_| mascot == Mascot::Favorite);
-                preview(mascot.icon_name(), favorite, 88).upcast()
-            },
+            |mascot| preview(mascot.icon_name(), None, 88).upcast(),
             |prefs, mascot| {
                 prefs.mascot = mascot;
                 prefs.use_custom_icon = false;
@@ -300,21 +290,14 @@ impl Appearance {
         let go = gtk::Button::new();
         go.set_widget_name("pokemon-go");
         go.set_tooltip_text(Some("Browse Pokémon GO species or crop a GO Snapshot"));
-        if let Some(favorite) = grid.child_at(2, 1) {
-            favorite.set_widget_name("mascot-favorite");
-            go.set_label("Pokémon GO…");
-            go.add_css_class("flat");
-            actions.append(&go);
-        } else {
-            let body = column(3);
-            let ball = gtk::Image::from_icon_name("ratm-dex");
-            ball.set_pixel_size(88);
-            body.append(&ball);
-            body.append(&gtk::Label::new(Some("Pokémon GO…")));
-            go.add_css_class("choice-card");
-            go.set_child(Some(&body));
-            grid.attach(&go, 2, 1, 1, 1);
-        }
+        let body = row(6);
+        let ball = gtk::Image::from_icon_name("ratm-dex");
+        ball.set_pixel_size(22);
+        body.append(&ball);
+        body.append(&gtk::Label::new(Some("Pokémon GO…")));
+        go.add_css_class("flat");
+        go.set_child(Some(&body));
+        actions.append(&go);
         go.connect_clicked(glib::clone!(
             #[strong(rename_to = appearance)]
             self,
@@ -322,30 +305,48 @@ impl Appearance {
             dialog,
             move |_| appearance.pokemon_picker(&dialog)
         ));
-        if let Some(texture) = &prefs.custom_icon {
-            let custom = gtk::ToggleButton::new();
-            custom.set_widget_name("custom-icon");
-            custom.add_css_class("choice-card");
-            custom.set_group(
+        for (id, name, texture, custom) in [
+            (
+                "mascot-favorite",
+                prefs.favorite_name.as_str(),
+                &prefs.favorite,
+                false,
+            ),
+            ("custom-icon", "Custom icon", &prefs.custom_icon, true),
+        ] {
+            let Some(texture) = texture else { continue };
+            let card = gtk::ToggleButton::new();
+            card.set_widget_name(id);
+            card.add_css_class("choice-card");
+            card.set_group(
                 grid.child_at(0, 0)
                     .and_downcast::<gtk::ToggleButton>()
                     .as_ref(),
             );
             let body = row(10);
-            body.append(&preview("custom", Some(texture), 44));
-            body.append(&flexible("Custom icon", "strong"));
-            custom.set_child(Some(&body));
-            custom.set_active(prefs.use_custom_icon);
-            custom.connect_toggled(glib::clone!(
+            body.append(&preview(id, Some(texture), 44));
+            body.append(&flexible(name, "strong"));
+            card.set_child(Some(&body));
+            card.set_active(
+                prefs.use_custom_icon == custom && (custom || prefs.mascot == Mascot::Favorite),
+            );
+            card.connect_toggled(glib::clone!(
                 #[strong(rename_to = appearance)]
                 self,
                 move |button| {
                     if button.is_active() {
-                        appearance.change(|p| p.use_custom_icon = true);
+                        appearance.change(|p| {
+                            p.use_custom_icon = custom;
+                            if !custom {
+                                p.mascot = Mascot::Favorite;
+                            }
+                        });
                     }
                 }
             ));
-            page.append(&custom);
+            page.append(&card);
+        }
+        if prefs.custom_icon.is_some() {
             let remove = gtk::Button::with_label("Remove custom");
             remove.set_widget_name("remove-icon");
             remove.add_css_class("flat");

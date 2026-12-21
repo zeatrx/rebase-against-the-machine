@@ -39,16 +39,18 @@ pub enum Mascot {
     Sprout,
     Bloom,
     Snooze,
+    Twig,
     Pikachu,
     Eevee,
     Favorite,
 }
 
 impl Mascot {
-    pub const BUILT_INS: [(Self, &'static str); 5] = [
+    pub const BUILT_INS: [(Self, &'static str); 6] = [
         (Self::Sprout, "Sprout"),
         (Self::Bloom, "Bloom"),
         (Self::Snooze, "Snooze"),
+        (Self::Twig, "Twig"),
         (Self::Pikachu, "Pikachu"),
         (Self::Eevee, "Eevee"),
     ];
@@ -58,6 +60,7 @@ impl Mascot {
             Self::Sprout | Self::Favorite => crate::APP_ID,
             Self::Bloom => "ratm-bloom",
             Self::Snooze => "ratm-snooze",
+            Self::Twig => "ratm-twig",
             Self::Pikachu => "ratm-pikachu",
             Self::Eevee => "ratm-eevee",
         }
