@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Rebase Against the Machine
+Comment=Edit Python projects and resolve Git conflicts
+Exec=rebase-against-the-machine %f
+Icon=io.rebaseagainstthemachine.Editor
+Terminal=false
+Categories=Development;IDE;
+Keywords=Python;Git;Merge;

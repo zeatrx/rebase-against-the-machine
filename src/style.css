@@ -1,0 +1,141 @@
+/* Color roles are shared with the source editor in appearance.rs. */
+window.workbench, .dialog, window.preferences {
+  background: $background;
+  color: $text;
+}
+.workbench button, .dialog button, .preferences button.choice-card, .preferences button.flat {
+  background: transparent;
+  min-width: 0;
+  min-height: 0;
+  color: $text;
+  border: none;
+  box-shadow: none;
+  text-shadow: none;
+  padding: 6px 9px;
+  border-radius: 6px;
+}
+.workbench button:hover, .dialog button:hover, .preferences button.flat:hover { background: $hover; }
+.workbench button:disabled { opacity: 0.42; }
+.workbench button.tool { padding: 7px; }
+.workbench button.avatar { padding: 0; border-radius: 50%; }
+.workbench button.small { padding: 3px; margin-right: 8px; }
+.workbench .strong, .brand, .preferences .strong, .dialog .strong { font-weight: 650; color: $text; }
+.workbench .brand { font-size: 1.1em; margin-right: 6px; }
+.workbench .muted, .workbench .crumb, .workbench .target, .preferences .muted, .dialog .muted { color: $muted; }
+.workbench .target { margin-right: 7px; }
+.workbench image.tint { -gtk-icon-filter: $filter; }
+.workbench .header {
+  background: $header;
+  border-bottom: 1px solid $border;
+  padding: 8px 10px 8px 13px;
+}
+.workbench .header separator { background: $muted55; margin: 7px 6px; }
+.workbench .header button.run, .dialog button { background: #77dcad; padding: 7px 14px; }
+.workbench .header button.run:hover, .dialog button:hover { background: #96efc4; }
+.workbench .header button.run label, .dialog button label { color: #143427; }
+.workbench .rail { padding: 10px 7px; background: $surface; border-right: 1px solid $border; }
+.workbench .rail button { padding: 9px; }
+.workbench .rail button.selected { background: $accent38; box-shadow: inset 0 0 0 1px $accent66; }
+.workbench .sidebar, .workbench .bar, .workbench .tabbar { background: $surface; }
+.workbench .bar { padding: 0 9px 0 16px; min-height: 42px; border-bottom: 1px solid $border; }
+.workbench .tree { padding: 8px 7px; }
+.workbench .tree .item { padding: 6px 7px; }
+.workbench .tree .item.selected { background: $accent2e; color: $text; }
+.workbench .tree .muted { font-size: 0.92em; margin: 5px; }
+.workbench paned > separator { background: $border; min-width: 1px; min-height: 1px; }
+.workbench .tabbar { min-height: 42px; }
+.workbench .tab { border-right: 1px solid $border; }
+.workbench .tab.selected { background: $background; box-shadow: inset 0 -2px $accent; }
+.workbench .tab.pinned { background: $accent19; }
+.workbench paned.editor-split > separator { min-width: 6px; background: $surface; }
+.workbench paned.editor-split > separator:hover { background: $accent88; }
+.workbench .footer button { padding: 0 4px; }
+.workbench .palette { padding: 10px 12px; }
+.workbench .palette list { background: $background; color: $text; }
+.workbench .palette list row { padding: 8px 10px; border-radius: 6px; }
+.workbench .palette list row:hover { background: $hover; }
+.workbench .palette list row:selected { background: $accent30; color: $text; }
+.workbench .palette .kind { color: $accent; font-size: 0.9em; }
+.workbench .palette .hint { color: $muted; font-size: 0.9em; padding: 5px; }
+.workbench .tab.selected .filename { color: $text; }
+.workbench .tab.dirty .filename { color: $number; font-style: italic; }
+.workbench button.diagnostic { background: $danger1a; border-radius: 0; padding: 8px 14px; }
+.workbench button.diagnostic:hover { background: $danger2e; }
+.workbench .problem { color: $danger; }
+.workbench .comparison { background: $header; padding: 8px 8px 0; }
+.workbench .comparison .muted { font-size: 0.9em; }
+.workbench paned.merge-split > separator {
+  min-height: 10px;
+  background: linear-gradient($muted, $muted) center / 48px 3px no-repeat, $header;
+}
+.workbench paned.merge-split > separator:hover { background: $accent88; }
+.workbench .bar button:checked { background: $accent28; color: $accent; }
+.workbench .bar button.ours { background: rgba(36, 185, 125, 0.2); }
+.workbench .bar button.both { background: rgba(218, 164, 52, 0.2); }
+.workbench .bar button.theirs { background: rgba(82, 146, 255, 0.22); }
+.workbench .bar button:hover { box-shadow: inset 0 0 0 1px $accent; }
+.workbench button.stage { background: $accent30; color: $text; }
+.workbench button.stage:hover { background: $accent55; }
+.workbench .tab button:first-child { padding: 5px 10px 5px 16px; }
+.workbench .crumb { padding: 7px 17px; font-size: 0.92em; border-bottom: 1px solid $border; }
+.workbench textview, .workbench textview text, .preferences textview, .preferences textview text {
+  font-family: $font;
+  font-size: $size;
+  background: $background;
+  color: $text;
+}
+.workbench .console textview, .workbench .console textview text,
+.workbench .comparison textview, .workbench .comparison textview text { font-size: $small; }
+.workbench textview text selection, .preferences textview text selection { background: $accent; color: $contrast; }
+.workbench entry, .workbench searchentry, .dialog entry {
+  background: $header;
+  color: $text;
+  border: 1px solid $muted66;
+  border-radius: 6px;
+  padding: 6px;
+  margin: 5px;
+}
+.workbench entry:focus-within, .workbench searchentry:focus-within, .dialog entry:focus-within { border-color: $accent; }
+.workbench .footer { padding: 6px 16px; background: $header; font-size: 0.92em; border-top: 1px solid $border; }
+.workbench .vim-bar { background: $surface; padding: 4px 12px; font-family: $font; }
+.workbench .vim-bar .strong { color: $accent; }
+.workbench.compact .header { padding: 4px 8px; }
+.workbench.compact .rail { padding: 6px 4px; }
+.workbench.compact .rail button { padding: 6px; }
+.workbench.compact .tree .item { padding: 3px 6px; }
+.workbench.compact .tabbar, .workbench.compact .bar { min-height: 34px; }
+.workbench.compact .crumb, .workbench.compact .footer { padding: 3px 12px; }
+.dialog { padding: 20px; }
+.preferences .settings-page { padding: 16px 20px; }
+.preferences .settings-row { padding: 5px 9px; min-height: 31px; }
+.preferences .settings-group { background: $surface; border-radius: 10px; padding: 4px; }
+.preferences list.species { color: $text; background: $surface; }
+.preferences list.species row { padding: 7px 10px; }
+.preferences list.species row:hover, .preferences list.species row:focus { background: $accent2e; }
+.preferences .settings-heading { font-size: 0.94em; font-weight: bold; color: $muted; margin-top: 4px; }
+.preferences button.choice-card { background: $surface; padding: 7px; border-radius: 9px; border: 2px solid transparent; }
+.preferences button.choice-card:hover { border-color: $accent66; }
+.preferences button.choice-card:checked { background: $accent19; border-color: $accent; }
+.preferences button.choice-card label {
+  font-size: 0.86em;
+  font-weight: 500;
+  min-height: 1.65em;
+  padding: 2px 0;
+}
+.preferences .settings-actions { padding: 12px 18px; border-top: 1px solid $border; }
+.preferences .settings-tabs { margin: 14px 0 0; }
+.preferences .settings-tabs button, .preferences dropdown > button, .preferences spinbutton {
+  color: $text;
+  background: $header;
+  box-shadow: none;
+  text-shadow: none;
+  border: 1px solid $muted50;
+}
+.preferences spinbutton button { color: $text; background: transparent; box-shadow: none; }
+.preferences .settings-tabs button:hover, .preferences dropdown > button:hover { background: $accent19; }
+.preferences .settings-tabs button:checked { background: $accent2e; border-color: $accent; }
+.preferences button.apply { color: $contrast; background: $accent; border: none; box-shadow: none; text-shadow: none; padding: 6px 18px; }
+.preferences switch { background: $muted66; border-color: transparent; }
+.preferences switch:checked { background: $accent; }
+.preferences switch slider { background: $background; border-color: $muted44; }
+.workbench windowcontrols button { color: $text; }

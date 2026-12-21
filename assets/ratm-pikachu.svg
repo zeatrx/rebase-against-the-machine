@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="fur" x2="0" y2="1">
+      <stop stop-color="#fff181"/><stop offset="1" stop-color="#ffbf25"/>
+    </linearGradient>
+    <g id="ear">
+      <path d="M27 61Q3 40 4 5Q35 13 48 48" fill="#ffdb39" stroke="#38242a" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M4 5Q17 8 28 18L9 32Q4 19 4 5" fill="#38242a"/>
+    </g>
+    <g id="eye">
+      <circle cx="40" cy="72" r="10" fill="#342329"/>
+      <circle cx="43" cy="68" r="3.7" fill="#fff"/>
+      <ellipse cx="27" cy="92" rx="11" ry="10" fill="#f34b37"/>
+    </g>
+  </defs>
+  <use xlink:href="#ear"/>
+  <use xlink:href="#ear" transform="translate(128 0) scale(-1 1)"/>
+  <path d="M25 57C30 43 43 36 64 36S98 43 103 57L114 84C124 111 92 120 64 120S4 111 14 84Z" fill="url(#fur)"/>
+  <path d="M38 42Q64 30 90 42M26 58L14 84C4 111 36 120 64 120S124 111 114 84L102 58" fill="none" stroke="#38242a" stroke-width="5" stroke-linecap="round"/>
+  <use xlink:href="#eye"/>
+  <use xlink:href="#eye" transform="translate(128 0) scale(-1 1)"/>
+  <path d="M59 80Q64 77 69 80Q64 88 59 80" fill="#38242a"/>
+  <path d="M54 94Q64 88 74 94Q64 122 54 94" fill="#f47779" stroke="#532432" stroke-width="3"/>
+  <path d="M49 92Q55 98 64 90Q73 98 79 92" fill="none" stroke="#38242a" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

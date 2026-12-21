@@ -1,0 +1,39 @@
+[package]
+name = "rebase-against-the-machine"
+version = "0.1.0"
+edition = "2024"
+description = "A native Python workbench"
+default-run = "rebase-against-the-machine"
+
+[features]
+default = ["desktop", "mcp"]
+desktop = ["dep:sourceview5", "dep:ureq", "dep:portable-pty", "dep:vt100"]
+mcp = ["dep:rmcp", "dep:schemars", "dep:tokio"]
+
+[[bin]]
+name = "rebase-against-the-machine"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[[bin]]
+name = "ratm-mcp"
+path = "src/mcp.rs"
+required-features = ["mcp"]
+
+[dependencies]
+anyhow = "1"
+blake3 = "1"
+git2 = "0.22"
+portable-pty = { version = "0.9", optional = true }
+vt100 = { version = "0.16", optional = true }
+rmcp = { version = "3.16", optional = true, default-features = false, features = ["base64", "macros", "server", "transport-io"] }
+schemars = { version = "1", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sourceview5 = { version = "0.11", optional = true, features = ["gtk_v4_10", "v5_6"] }
+tempfile = "3"
+tokio = { version = "1", optional = true, features = ["macros", "rt"] }
+ureq = { version = "3.5", optional = true, default-features = false, features = ["rustls"] }
+
+[profile.dev]
+debug = 0

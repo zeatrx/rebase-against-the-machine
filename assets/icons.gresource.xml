@@ -1,0 +1,10 @@
+<gresources>
+  <gresource prefix="/io/rebaseagainstthemachine/Editor/icons/scalable/apps">
+    <file>io.rebaseagainstthemachine.Editor.svg</file>
+    <file>ratm-bloom.svg</file>
+    <file>ratm-snooze.svg</file>
+    <file>ratm-pikachu.svg</file>
+    <file>ratm-eevee.svg</file>
+    <file>ratm-dex.svg</file>
+  </gresource>
+</gresources>
