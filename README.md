@@ -30,3 +30,13 @@ cargo build --release --locked
 ```
 
 Press **F5** to run the example, or **Ctrl+O** to open your project. [Full guide](docs/guide.md)
+
+### Install on Ubuntu
+
+After installing the build dependencies above, run `./install.sh` from the
+project folder. It builds the editor, installs it in `~/.local/bin`, and adds
+**Rebase Against the Machine** to your Applications menu with Twig the sloth
+as its icon. Run it again to update. No `sudo` is needed for the installer.
+
+Twig is also the default mascot for new profiles. To change an existing
+profile, select **Twig** in **Preferences → Icons**.

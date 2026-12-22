@@ -34,11 +34,11 @@ impl Theme {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mascot {
-    #[default]
     #[serde(alias = "pixel", alias = "byte", alias = "captain")]
     Sprout,
     Bloom,
     Snooze,
+    #[default]
     Twig,
     Pikachu,
     Eevee,
