@@ -269,13 +269,13 @@ impl Palette {
     }
 }
 
-impl Workbench {
+impl crate::ProjectWindow {
     pub fn bind_search_shortcut(self: &Rc<Self>, window: &gtk::ApplicationWindow) {
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let last = std::cell::Cell::new(None::<Instant>);
         keys.connect_key_pressed(glib::clone!(
-            #[weak(rename_to = ide)]
+            #[weak(rename_to = projects)]
             self,
             #[upgrade_or]
             glib::Propagation::Proceed,
@@ -289,7 +289,9 @@ impl Workbench {
                         .is_some_and(|t| t.elapsed() < Duration::from_millis(400))
                     {
                         last.set(None);
-                        ide.search_everywhere(false);
+                        if let Some(ide) = projects.current.borrow().as_ref() {
+                            ide.search_everywhere(false);
+                        }
                         return glib::Propagation::Stop;
                     }
                 } else {
@@ -300,7 +302,9 @@ impl Workbench {
         ));
         window.add_controller(keys);
     }
+}
 
+impl Workbench {
     pub fn search_everywhere(self: &Rc<Self>, actions_only: bool) {
         let Some(window) = self.window.upgrade() else {
             return;

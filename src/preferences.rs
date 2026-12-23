@@ -224,10 +224,11 @@ impl Appearance {
         {
             let content = row(8);
             content.set_halign(gtk::Align::Center);
+            let avatar = Mascot::default().icon_name();
             let image = if is_pixel {
-                gtk::Image::from_paintable(Some(&crate::pixel::mascot(crate::APP_ID, None, 26)))
+                gtk::Image::from_paintable(Some(&crate::pixel::mascot(avatar, None, 26)))
             } else {
-                gtk::Image::from_icon_name(crate::APP_ID)
+                gtk::Image::from_icon_name(avatar)
             };
             image.set_pixel_size(26);
             content.append(&image);

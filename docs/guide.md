@@ -34,14 +34,11 @@ Passing `.` explicitly always opens the current directory.
 
 ### Optional GNOME launcher
 
-The sloth icon is embedded in the IDE. To also show it in the GNOME app
-grid and dock, install the release build and desktop entry for your user
-(with `~/.local/bin` on your desktop session's `PATH`):
+Run the installer from the project folder to add the editor to your app
+grid and dock. It builds the release and installs it under `~/.local/bin`.
 
 ```sh
-install -Dm755 target/release/rebase-against-the-machine ~/.local/bin/rebase-against-the-machine
-install -Dm644 assets/io.rebaseagainstthemachine.Editor.svg ~/.local/share/icons/hicolor/scalable/apps/io.rebaseagainstthemachine.Editor.svg
-install -Dm644 assets/io.rebaseagainstthemachine.Editor.desktop ~/.local/share/applications/io.rebaseagainstthemachine.Editor.desktop
+./install.sh
 ```
 
 ## Appearance and layout
@@ -74,7 +71,7 @@ Choose **Apply** to save, **Cancel** or **Escape** to undo the preview, or
   title bar and empty editor. **Import icon…** accepts a local image (PNG,
   JPEG, SVG or another supported format, up to 8 MiB). **Apply** saves a
   128×128 copy. Choose **Remove custom** to discard it. The GNOME launcher
-  uses Sprout.
+  uses Twig, the default avatar for new profiles.
 - **Editor** has a live code preview, a searchable list of installed monospace
   fonts, text size from 10–32 px, line wrapping, line numbers, current-line
   highlighting and an 88-column guide. **System monospace** follows GNOME's
@@ -118,8 +115,11 @@ Use the menu at the top left or press **Shift twice** for Search Everywhere
 `@orbit` for Python classes and functions, or `>debug` for actions. Use the
 arrow keys and Enter, or click a result. **F1** starts with actions only.
 
-- **Open** a folder in a new window with the project button. Use the `+`
-  button to create a file, including missing directories such as `src/app.py`.
+- **Open** a folder with **Ctrl+O** or the project button. It replaces the
+  project in the same window. Save or discard unsaved edits, or cancel to
+  stay put. Switching stops the old project's runs, debugger and terminal.
+  Opening a file inside the current project adds a tab. Use the `+` button
+  to create a file, including missing directories such as `src/app.py`.
 - **Edit** in tabs with syntax highlighting, automatic indentation, snippets,
   and document-word completion. Click a syntax error below the editor to
   jump to its line. Checks use system `python3` in isolated mode to compile

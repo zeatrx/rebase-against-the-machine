@@ -1,6 +1,7 @@
 <gresources>
   <gresource prefix="/io/rebaseagainstthemachine/Editor/icons/scalable/apps">
-    <file>io.rebaseagainstthemachine.Editor.svg</file>
+    <file alias="io.rebaseagainstthemachine.Editor.svg">ratm-twig.svg</file>
+    <file alias="ratm-sprout.svg">io.rebaseagainstthemachine.Editor.svg</file>
     <file>ratm-bloom.svg</file>
     <file>ratm-snooze.svg</file>
     <file>ratm-twig.svg</file>

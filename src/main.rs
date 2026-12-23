@@ -44,10 +44,21 @@ const APP_ID: &str = "io.rebaseagainstthemachine.Editor";
 
 fn application() -> gtk::Application {
     gio::resources_register_include!("icons.gresource").expect("Cannot load application icon");
+    let mut flags = gio::ApplicationFlags::HANDLES_OPEN;
+    if cfg!(test) {
+        flags |= gio::ApplicationFlags::NON_UNIQUE;
+    }
     gtk::Application::builder()
         .application_id(APP_ID)
-        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .flags(flags)
         .build()
+}
+
+// Window-level callbacks follow the active project. Project-specific callbacks
+// keep their original workbench so late results cannot target a different root.
+#[derive(Default)]
+struct ProjectWindow {
+    current: RefCell<Option<Rc<Workbench>>>,
 }
 
 struct Workbench {
@@ -79,11 +90,16 @@ struct Workbench {
     ssh_target: RefCell<Option<(String, String)>>,
     debugger: Rc<debugger::Debugger>,
     interpreter: gtk::Label,
+    branding: gtk::Box,
+    config: gtk::Box,
+    tools: gtk::Box,
+    manage: gtk::Button,
     compact: Cell<bool>,
 }
 
 fn main() -> glib::ExitCode {
-    let path = env::args_os().nth(1).map(PathBuf::from).unwrap_or_else(|| {
+    let explicit = env::args_os().nth(1);
+    let path = explicit.as_ref().map(PathBuf::from).unwrap_or_else(|| {
         let cwd = env::current_dir().expect("Cannot access the current directory");
         let demo = cwd.join("examples/stargazer");
         if cwd == Path::new(env!("CARGO_MANIFEST_DIR")) && demo.join("main.py").is_file() {
@@ -101,31 +117,194 @@ fn main() -> glib::ExitCode {
     };
     glib::set_application_name(APP_NAME);
     let app = application();
+    let projects = ProjectWindow::attach(&app);
+    let mut args = vec![env::args_os().next().unwrap()];
+    if explicit.is_some() {
+        args.push(path.clone().into_os_string());
+    }
     app.connect_activate(move |app| {
-        let config = glib::user_config_dir()
-            .join(env!("CARGO_PKG_NAME"))
-            .join("appearance.json");
-        let appearance = Appearance::new(config, appearance::gnome_settings(None));
-        Workbench::open(app, &path, appearance);
+        let current = projects.current.borrow().clone();
+        if let Some(ide) = current {
+            if let Some(window) = ide.window.upgrade() {
+                window.present();
+            }
+        } else {
+            app.open(&[gio::File::for_path(&path)], "");
+        }
     });
-    app.run_with_args(&[env!("CARGO_PKG_NAME")])
+    app.run_with_args_os(&args)
+}
+
+impl ProjectWindow {
+    fn attach(app: &gtk::Application) -> Rc<Self> {
+        let projects = Rc::new(Self::default());
+        app.connect_open(glib::clone!(
+            #[strong]
+            projects,
+            move |app, files, _| {
+                let Some(path) = files
+                    .first()
+                    .and_then(gio::File::path)
+                    .and_then(|path| path.canonicalize().ok())
+                else {
+                    return;
+                };
+                let current = projects.current.borrow().clone();
+                if let Some(ide) = current {
+                    projects.switch(&ide, path);
+                } else {
+                    let config = glib::user_config_dir()
+                        .join(env!("CARGO_PKG_NAME"))
+                        .join("appearance.json");
+                    projects.start(
+                        app,
+                        &path,
+                        Appearance::new(config, appearance::gnome_settings(None)),
+                    );
+                }
+            }
+        ));
+        projects
+    }
+
+    fn start(
+        self: &Rc<Self>,
+        app: &gtk::Application,
+        path: &Path,
+        appearance: Rc<Appearance>,
+    ) -> Rc<Workbench> {
+        let window = gtk::ApplicationWindow::builder()
+            .application(app)
+            .default_width(1280)
+            .default_height(840)
+            .titlebar(&gtk::WindowHandle::new())
+            .build();
+        window.add_css_class("workbench");
+        Workbench::actions(self, app, &window);
+        self.bind_search_shortcut(&window);
+        window.connect_realize(glib::clone!(
+            #[weak(rename_to = projects)]
+            self,
+            move |window| {
+                if let Some(ide) = projects.current.borrow().as_ref() {
+                    ide.apply_layout(&ide.appearance.prefs.borrow());
+                }
+                if let Some(surface) = window.surface() {
+                    surface.connect_layout(glib::clone!(
+                        #[weak]
+                        projects,
+                        move |_, width, _| {
+                            if let Some(ide) = projects.current.borrow().as_ref() {
+                                ide.resize(width);
+                            }
+                        }
+                    ));
+                }
+            }
+        ));
+        window.connect_close_request(glib::clone!(
+            #[strong(rename_to = projects)]
+            self,
+            move |_| {
+                let ide = projects.current.borrow().clone().unwrap();
+                ide.request_close(None)
+            }
+        ));
+        window.connect_focus_widget_notify(glib::clone!(
+            #[strong(rename_to = projects)]
+            self,
+            move |window| {
+                let Some(ide) = projects.current.borrow().clone() else {
+                    return;
+                };
+                if ide.pinned.borrow().is_none() {
+                    return;
+                }
+                let Some(focus) = gtk::prelude::GtkWindowExt::focus(window) else {
+                    return;
+                };
+                let focused = ide
+                    .docs
+                    .borrow()
+                    .iter()
+                    .find(|doc| doc.view == focus)
+                    .cloned();
+                if let Some(doc) = focused
+                    && !ide.active().is_some_and(|d| Rc::ptr_eq(&d, &doc))
+                {
+                    ide.activate(doc);
+                }
+            }
+        ));
+        let ide = Workbench::load(&window, path, appearance);
+        self.current.replace(Some(ide.clone()));
+        window.present();
+        ide
+    }
+
+    fn switch(self: &Rc<Self>, ide: &Rc<Workbench>, path: PathBuf) {
+        let Some(window) = ide.window.upgrade() else {
+            return;
+        };
+        window.present();
+        let children: Vec<_> = gtk::Window::list_toplevels()
+            .into_iter()
+            .filter_map(|w| w.downcast::<gtk::Window>().ok())
+            .filter(|w| w.is_visible() && w.transient_for().as_ref() == Some(window.upcast_ref()))
+            .collect();
+        if let Some(dialog) = children.iter().find(|w| w.is_modal()) {
+            dialog.present();
+            return;
+        }
+        if path == ide.root {
+            return;
+        }
+        if path.is_file() && path.starts_with(&ide.root) {
+            ide.open_file(&path);
+            return;
+        }
+        if ide.docs.borrow().iter().any(|d| !d.view.is_editable()) {
+            return ide.message(
+                "Cannot switch projects",
+                "Wait for staging to finish, then try again.",
+            );
+        }
+        let projects = self.clone();
+        ide.confirm_changes(
+            None,
+            "Save changes before switching projects?",
+            move |ide| {
+                let check = if path.is_dir() {
+                    std::fs::read_dir(&path).map(drop)
+                } else {
+                    workspace::read_text(&path).map(drop)
+                };
+                if let Err(error) = check {
+                    return ide.message("Cannot open project", &error.to_string());
+                }
+                ide.stop_processes();
+                for child in children {
+                    child.close();
+                }
+                ide.window.set(None);
+                let next = Workbench::load(&window, &path, ide.appearance.clone());
+                next.resize(window.width());
+                projects.current.replace(Some(next));
+                window.present();
+            },
+        );
+    }
 }
 
 impl Workbench {
-    fn open(app: &gtk::Application, path: &Path, appearance: Rc<Appearance>) -> Rc<Self> {
+    fn load(window: &gtk::ApplicationWindow, path: &Path, appearance: Rc<Appearance>) -> Rc<Self> {
         let (root, first) = if path.is_dir() {
             let main = path.join("main.py");
             (path.to_owned(), main.is_file().then_some(main))
         } else {
             (path.parent().unwrap().to_owned(), Some(path.to_owned()))
         };
-        let window = gtk::ApplicationWindow::builder()
-            .application(app)
-            .title(format!("{} — {APP_NAME}", name(&root)))
-            .default_width(1280)
-            .default_height(840)
-            .build();
-        window.add_css_class("workbench");
+        window.set_title(Some(&format!("{} — {APP_NAME}", name(&root))));
         let ide = Rc::new(Self {
             window: window.downgrade(),
             logo: gtk::Image::builder().pixel_size(32).build(),
@@ -158,44 +337,22 @@ impl Workbench {
             ssh_target: RefCell::default(),
             debugger: debugger::Debugger::new(),
             interpreter: label("", "muted"),
+            branding: row(6),
+            config: row(6),
+            tools: row(6),
+            manage: gtk::Button::builder()
+                .tooltip_text("Python environment and packages")
+                .action_name("win.environment")
+                .build(),
             compact: Cell::new(false),
         });
-        ide.actions(app, &window);
-        ide.bind_search_shortcut(&window);
-        window.connect_focus_widget_notify(glib::clone!(
-            #[weak]
-            ide,
-            move |window| {
-                if ide.pinned.borrow().is_none() {
-                    return;
-                }
-                let Some(focus) = gtk::prelude::GtkWindowExt::focus(window) else {
-                    return;
-                };
-                let focused = ide
-                    .docs
-                    .borrow()
-                    .iter()
-                    .find(|doc| doc.view == focus)
-                    .cloned();
-                if let Some(doc) = focused
-                    && !ide.active().is_some_and(|d| Rc::ptr_eq(&d, &doc))
-                {
-                    ide.activate(doc);
-                }
-            }
-        ));
-        ide.layout(&window);
+        ide.layout(window);
         ide.appearance.register(&ide);
         ide.show_project();
         if let Some(first) = first {
             ide.open_file(&first);
         }
         ide.refresh_actions();
-        // The window owns the workbench, which only keeps a weak link back.
-        let owner = ide.clone();
-        window.connect_close_request(move |_| owner.request_close(None));
-        window.present();
         ide
     }
 
@@ -257,10 +414,10 @@ impl Workbench {
         header.add_css_class("header");
         header.append(&palette::tools_menu());
         header.append(&self.avatar_button(&self.logo));
-        let branding = row(6);
-        branding.append(&label(APP_NAME, "brand"));
-        branding.append(&gtk::Separator::new(gtk::Orientation::Vertical));
-        header.append(&branding);
+        self.branding.append(&label(APP_NAME, "brand"));
+        self.branding
+            .append(&gtk::Separator::new(gtk::Orientation::Vertical));
+        header.append(&self.branding);
         let project = action("project", "Open project  ·  Ctrl+O", "win.open");
         let project_name = row(8);
         project_name.append(&icon("folder", 17));
@@ -275,10 +432,9 @@ impl Workbench {
         header.append(&flexible("", "spacer"));
         self.target.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         self.target.set_max_width_chars(20);
-        let config = row(6);
-        config.append(&icon("python", 18));
-        config.append(&self.target);
-        header.append(&config);
+        self.config.append(&icon("python", 18));
+        self.config.append(&self.target);
+        header.append(&self.config);
         let run = action("play", "Run current Python file  ·  Shift+F10", "win.run");
         let run_label = row(6);
         run_label.append(&icon("play", 15));
@@ -293,18 +449,20 @@ impl Workbench {
             "Run unit tests  ·  Ctrl+Shift+F10",
             "win.tests",
         ));
-        let tools = row(6);
-        tools.append(&gtk::Separator::new(gtk::Orientation::Vertical));
-        tools.append(&action(
+        self.tools
+            .append(&gtk::Separator::new(gtk::Orientation::Vertical));
+        self.tools.append(&action(
             "search",
             "Search Everywhere  ·  Double Shift",
             "win.everywhere",
         ));
-        header.append(&tools);
+        header.append(&self.tools);
         header.append(&gtk::WindowControls::new(gtk::PackType::End));
-        let handle = gtk::WindowHandle::new();
+        let handle = window
+            .titlebar()
+            .and_downcast::<gtk::WindowHandle>()
+            .unwrap();
         handle.set_child(Some(&header));
-        window.set_titlebar(Some(&handle));
 
         let body = column(0);
         let middle = row(0);
@@ -430,67 +588,49 @@ impl Workbench {
         };
         self.interpreter.set_text(interpreter);
         environment.append(&self.interpreter);
-        let manage = gtk::Button::builder()
-            .child(&environment)
-            .tooltip_text("Python environment and packages")
-            .action_name("win.environment")
-            .build();
-        bottom.append(&manage);
+        self.manage.set_child(Some(&environment));
+        bottom.append(&self.manage);
         body.append(&bottom);
         self.overlay.set_child(Some(&body));
         window.set_child(Some(&self.overlay));
-        window.connect_realize(glib::clone!(
-            #[weak(rename_to = ide)]
-            self,
-            move |window| {
-                ide.apply_layout(&ide.appearance.prefs.borrow());
-                let Some(surface) = window.surface() else {
-                    return;
-                };
-                surface.connect_layout(glib::clone!(
-                    #[weak]
-                    ide,
-                    #[weak]
-                    branding,
-                    #[weak]
-                    config,
-                    #[weak]
-                    tools,
-                    #[weak]
-                    split,
-                    #[weak]
-                    manage,
-                    move |_, width, _| {
-                        manage.set_visible(width >= 550);
-                        branding.set_visible(width >= 1090);
-                        let narrow = width < 800;
-                        if ide.compact.replace(narrow) == narrow {
-                            return;
-                        }
-                        config.set_visible(!narrow);
-                        tools.set_visible(!narrow);
-                        for doc in ide.docs.borrow().iter() {
-                            ide.appearance.wrap_view(&doc.view, narrow);
-                        }
-                        split.set_position(if narrow { 190 } else { 255 });
-                        if narrow && ide.sidebar.panel.is_visible() && ide.active().is_some() {
-                            ide.sidebar.hide();
-                        } else if !narrow {
-                            ide.show_project();
-                        }
-                    }
-                ));
-            }
-        ));
     }
 
-    fn actions(self: &Rc<Self>, app: &gtk::Application, window: &gtk::ApplicationWindow) {
+    fn resize(self: &Rc<Self>, width: i32) {
+        self.manage.set_visible(width >= 550);
+        self.branding.set_visible(width >= 1090);
+        let narrow = width < 800;
+        if self.compact.replace(narrow) == narrow {
+            return;
+        }
+        self.config.set_visible(!narrow);
+        self.tools.set_visible(!narrow);
+        for doc in self.docs.borrow().iter() {
+            self.appearance.wrap_view(&doc.view, narrow);
+        }
+        self.split.set_position(if narrow { 190 } else { 255 });
+        if narrow && self.sidebar.panel.is_visible() && self.active().is_some() {
+            self.sidebar.hide();
+        } else if !narrow {
+            self.show_project();
+        }
+    }
+
+    fn actions(
+        projects: &Rc<ProjectWindow>,
+        app: &gtk::Application,
+        window: &gtk::ApplicationWindow,
+    ) {
         let add = |name: &str, keys: &[&str], handler: fn(&Rc<Self>)| {
             let action = gio::SimpleAction::new(name, None);
             action.connect_activate(glib::clone!(
-                #[weak(rename_to = ide)]
-                self,
-                move |_, _| handler(&ide)
+                #[weak]
+                projects,
+                move |_, _| {
+                    let current = projects.current.borrow().clone();
+                    if let Some(ide) = current {
+                        handler(&ide);
+                    }
+                }
             ));
             window.add_action(&action);
             app.set_accels_for_action(&format!("win.{name}"), keys);
@@ -822,18 +962,36 @@ impl Workbench {
     }
 
     fn request_close(self: &Rc<Self>, doc: Option<Rc<Document>>) -> glib::Propagation {
-        let files = match &doc {
-            Some(doc) => vec![doc.clone()],
+        if doc.is_none() && !self.docs.borrow().iter().any(|d| d.dirty()) {
+            self.stop_processes();
+            return glib::Propagation::Proceed;
+        }
+        self.confirm_changes(doc.clone(), "Save changes before closing?", move |ide| {
+            if let Some(doc) = doc {
+                ide.remove(&doc);
+            } else {
+                ide.stop_processes();
+                if let Some(window) = ide.window.upgrade() {
+                    window.destroy();
+                }
+            }
+        });
+        glib::Propagation::Stop
+    }
+
+    fn confirm_changes(
+        self: &Rc<Self>,
+        doc: Option<Rc<Document>>,
+        message: &str,
+        proceed: impl FnOnce(&Rc<Self>) + 'static,
+    ) {
+        let files = match doc {
+            Some(doc) => vec![doc],
             None => self.docs.borrow().clone(),
         };
         let dirty: Vec<_> = files.into_iter().filter(|d| d.dirty()).collect();
         if dirty.is_empty() {
-            if let Some(doc) = doc {
-                self.remove(&doc);
-            } else {
-                self.stop_processes();
-            }
-            return glib::Propagation::Proceed;
+            return proceed(self);
         }
         let names = dirty
             .iter()
@@ -841,7 +999,7 @@ impl Workbench {
             .collect::<Vec<_>>()
             .join(", ");
         let dialog = gtk::AlertDialog::builder()
-            .message("Save changes before closing?")
+            .message(message)
             .detail(names)
             .buttons(["Cancel", "Discard", "Save"])
             .cancel_button(0)
@@ -859,18 +1017,10 @@ impl Workbench {
                         Ok(2) if dirty.iter().all(|d| ide.save(d)) => (),
                         _ => return,
                     }
-                    if let Some(doc) = doc {
-                        ide.remove(&doc);
-                    } else {
-                        ide.stop_processes();
-                        if let Some(window) = ide.window.upgrade() {
-                            window.destroy();
-                        }
-                    }
+                    proceed(&ide);
                 }
             ),
         );
-        glib::Propagation::Stop
     }
 
     fn remove(self: &Rc<Self>, doc: &Document) {

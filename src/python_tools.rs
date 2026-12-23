@@ -544,7 +544,7 @@ mod tests {
         gtk::Settings::default()
             .unwrap()
             .set_gtk_enable_animations(true);
-        let ide = Workbench::open(
+        let ide = crate::ProjectWindow::attach(&app).start(
             &app,
             root,
             crate::Appearance::new(root.join("settings.json"), None),

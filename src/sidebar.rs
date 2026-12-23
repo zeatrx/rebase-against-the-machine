@@ -285,9 +285,10 @@ impl Workbench {
                 self,
                 move |result| {
                     let Ok(folder) = result else { return };
-                    if let Some(path) = folder.path().and_then(|path| path.canonicalize().ok()) {
-                        let app = ide.window.upgrade().unwrap().application().unwrap();
-                        Self::open(&app, &path, ide.appearance.clone());
+                    if folder.path().is_some_and(|path| path.is_dir()) {
+                        if let Some(app) = ide.window.upgrade().and_then(|w| w.application()) {
+                            app.open(&[folder], "");
+                        }
                     } else {
                         ide.message("Cannot open folder", "Choose a local directory.");
                     }

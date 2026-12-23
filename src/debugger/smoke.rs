@@ -27,7 +27,7 @@ fn debug_window() {
     let main = root.join("main.py");
     fs::write(&main, "x = 10\nx += 5\nprint(x)\n").unwrap();
     let appearance = crate::Appearance::new(root.join("appearance.json"), None);
-    let ide = Workbench::open(&app, root, appearance);
+    let ide = crate::ProjectWindow::attach(&app).start(&app, root, appearance);
     let doc = ide.active().unwrap();
     assert!(!ide.debugger.running());
     doc.view.emit_by_name::<()>(

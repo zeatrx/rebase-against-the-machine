@@ -55,7 +55,8 @@ fn edit_save_and_run() {
         fs::create_dir_all(target.parent().unwrap()).unwrap();
         fs::copy(Path::new("examples/stargazer").join(path), target).unwrap();
     }
-    let ide = Workbench::open(&app, &root, appearance.clone());
+    let projects = ProjectWindow::attach(&app);
+    let ide = projects.start(&app, &root, appearance.clone());
     let window = ide.window.upgrade().unwrap();
     let context = glib::MainContext::default();
     let main = ide.active().unwrap();
@@ -248,7 +249,10 @@ fn edit_save_and_run() {
         .set_active(true);
     dialog.close();
     assert_eq!(*appearance.prefs.borrow(), Preferences::default());
-    assert_eq!(ide.logo.icon_name().as_deref(), Some(APP_ID));
+    assert_eq!(
+        ide.logo.icon_name().as_deref(),
+        Some(Mascot::Twig.icon_name())
+    );
     assert!(!config.exists());
 
     window.lookup_action("preferences").unwrap().activate(None);
@@ -673,6 +677,114 @@ fn edit_save_and_run() {
     window.close();
 }
 
+#[test]
+#[ignore = "requires a graphical session"]
+fn switch_projects() {
+    if !isolated_gtk_test() {
+        return;
+    }
+    gtk::init().unwrap();
+    let app = application();
+    app.register(gio::Cancellable::NONE).unwrap();
+    let projects = ProjectWindow::attach(&app);
+    let temp = tempfile::tempdir().unwrap();
+    let context = &glib::MainContext::default();
+    let first = temp.path().join("first");
+    fs::create_dir(&first).unwrap();
+    let initial = first.join("main.py");
+    fs::write(&initial, "print('first')\n").unwrap();
+    let appearance = Appearance::new(temp.path().join("settings.json"), None);
+    let ide = projects.start(&app, &first, appearance);
+    let window = ide.window.upgrade().unwrap();
+    wait_until(context, || window.width() > 0);
+    let open = |path: &Path| app.open(&[gio::File::for_path(path)], "");
+    let surface = window.surface().unwrap();
+    let other = temp.path().join("second project");
+    fs::create_dir(&other).unwrap();
+    let file = other.join("main.py");
+    fs::write(&file, "print('second')\n").unwrap();
+    let doc = ide.active().unwrap();
+    doc.buffer.insert(&mut doc.buffer.end_iter(), "# unsaved\n");
+    open(&ide.root);
+    assert!(Rc::ptr_eq(&doc, &ide.active().unwrap()));
+    let prompt = || {
+        gtk::Window::list_toplevels()
+            .into_iter()
+            .filter_map(|w| w.downcast::<gtk::Window>().ok())
+            .find(|w| {
+                w.is_visible()
+                    && w.is_modal()
+                    && w.transient_for().as_ref() == Some(window.upcast_ref())
+            })
+    };
+    let answer = |label| {
+        wait_until(context, || prompt().is_some());
+        find_widget(prompt().unwrap().upcast_ref(), &|w| {
+            w.downcast_ref::<gtk::Button>()
+                .and_then(|b| b.label())
+                .as_deref()
+                == Some(label)
+        })
+        .and_downcast::<gtk::Button>()
+        .unwrap()
+        .emit_clicked();
+        wait_until(context, || prompt().is_none());
+    };
+    open(&other);
+    answer("Cancel");
+    assert!(doc.dirty());
+    assert!(Rc::ptr_eq(
+        &ide,
+        projects.current.borrow().as_ref().unwrap()
+    ));
+    assert_eq!(fs::read_to_string(&initial).unwrap(), "print('first')\n");
+    open(&other);
+    answer("Save");
+    wait_until(context, || {
+        projects.current.borrow().as_ref().unwrap().root == other
+    });
+    assert_eq!(fs::read_to_string(&initial).unwrap(), doc.text());
+    let next = projects.current.borrow().clone().unwrap();
+    assert_eq!(next.root, other);
+    assert_eq!(app.windows().len(), 1);
+    assert_eq!(next.window.upgrade().as_ref(), Some(&window));
+    assert_eq!(window.surface(), Some(surface));
+    assert!(window.title().unwrap().contains("second project"));
+    assert_eq!(next.docs.borrow().len(), 1);
+    let main = next.active().unwrap();
+    assert_eq!(main.path, file);
+    main.buffer.set_text("print('saved')\n");
+    window.lookup_action("save").unwrap().activate(None);
+    assert_eq!(fs::read_to_string(&file).unwrap(), main.text());
+    let another = other.join("extra.py");
+    fs::write(&another, "").unwrap();
+    open(&another);
+    assert_eq!(next.active().unwrap().path, another);
+    assert_eq!(next.docs.borrow().len(), 2);
+    main.buffer.set_text("discard this\n");
+    open(&ide.root);
+    answer("Discard");
+    wait_until(context, || {
+        projects.current.borrow().as_ref().unwrap().root == first
+    });
+    assert_eq!(fs::read_to_string(&file).unwrap(), "print('saved')\n");
+    assert_eq!(app.windows().len(), 1);
+    let empty = temp.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    open(&empty);
+    assert!(
+        projects
+            .current
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .active()
+            .is_none()
+    );
+    assert!(!window.lookup_action("save").unwrap().is_enabled());
+    window.close();
+}
+
 fn check_avatar(ide: &Rc<Workbench>, context: &glib::MainContext) {
     let layer = ide.logo.parent().unwrap();
     let button = layer.parent().and_downcast::<gtk::Button>().unwrap();
@@ -951,12 +1063,16 @@ fn check_caption(card: &gtk::Widget) {
 }
 
 pub fn find_control(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if root.widget_name() == name {
+    find_widget(root, &|widget| widget.widget_name() == name)
+}
+
+fn find_widget(root: &gtk::Widget, matches: &impl Fn(&gtk::Widget) -> bool) -> Option<gtk::Widget> {
+    if matches(root) {
         return Some(root.clone());
     }
     let mut next = root.first_child();
     while let Some(widget) = next {
-        if let Some(control) = find_control(&widget, name) {
+        if let Some(control) = find_widget(&widget, matches) {
             return Some(control);
         }
         next = widget.next_sibling();

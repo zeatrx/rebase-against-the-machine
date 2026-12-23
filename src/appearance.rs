@@ -57,7 +57,7 @@ impl Mascot {
 
     pub fn icon_name(self) -> &'static str {
         match self {
-            Self::Sprout | Self::Favorite => crate::APP_ID,
+            Self::Sprout | Self::Favorite => "ratm-sprout",
             Self::Bloom => "ratm-bloom",
             Self::Snooze => "ratm-snooze",
             Self::Twig => "ratm-twig",
@@ -382,7 +382,7 @@ pub struct Appearance {
     pub css: gtk::CssProvider,
     palette: RefCell<Option<Palette>>,
     scheme: RefCell<Option<source::StyleScheme>>,
-    windows: RefCell<Vec<Weak<Workbench>>>,
+    window: RefCell<Weak<Workbench>>,
     views: RefCell<Vec<glib::WeakRef<source::View>>>,
 }
 
@@ -399,7 +399,7 @@ impl Appearance {
             css: gtk::CssProvider::new(),
             palette: RefCell::default(),
             scheme: RefCell::default(),
-            windows: RefCell::default(),
+            window: RefCell::default(),
             views: RefCell::default(),
         });
         gtk::style_context_add_provider_for_display(
@@ -492,7 +492,7 @@ impl Appearance {
     }
 
     pub fn register(&self, window: &Rc<Workbench>) {
-        self.windows.borrow_mut().push(Rc::downgrade(window));
+        self.window.replace(Rc::downgrade(window));
         window.apply_layout(&self.prefs.borrow());
     }
 
@@ -580,12 +580,8 @@ impl Appearance {
             self.update_view(&view);
             true
         });
-        self.windows.borrow_mut().retain(|weak| {
-            let Some(window) = weak.upgrade() else {
-                return false;
-            };
+        if let Some(window) = self.window.borrow().upgrade() {
             window.apply_layout(&prefs);
-            true
-        });
+        }
     }
 }
