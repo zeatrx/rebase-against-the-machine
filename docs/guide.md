@@ -212,22 +212,50 @@ incoming version above the editable working file. Drag the horizontal grip
 above the toolbar up or down to resize the comparison. Click **Compare** to
 hide or show it.
 
-Click **Current**, **Both** or **Incoming** in the left margin beside any
-conflict to resolve just that block. The editor jumps to the next unresolved
-block. You can also use **Prev** and **Next** to review blocks and the toolbar
-buttons to resolve the selected one. With event animations enabled, the green
+Click **Both** in the left margin or toolbar to combine independent
+edits in one block. It compares each side with **Base**, keeps shared lines
+once and leaves incompatible edits marked for review. If the ancestor
+cannot be matched reliably, differing versions stay marked. **Merge
+non-conflicting** does this for the whole file in one undoable edit.
+
+For example, if both branches add a different setting under `slurm_user`
+at the same location, **Both** keeps both settings under one `slurm_user`
+heading. If they also disagree about `uid`, that value stays marked.
+
+The editor and MCP use local Tree-sitter parsers to match complete entries:
+
+- **YAML** (`.yml`, `.yaml`): simple keys in block mappings, including
+  nested Ansible variables. A one-sided reorder can be kept alongside value
+  changes. Task lists and handlers are never reordered by task name.
+- **Python** (`.py`, `.pyi`): functions, classes, methods, simple literal
+  assignments and comma-terminated dictionary entries with string keys and
+  literal values.
+- **Bash** (`.sh`, `.bash`, `.bashrc`, `.bash_profile`): functions and simple
+  literal assignments, including `export`. Commands stay in line-based merging.
+
+Python and Bash interpreter lines (`#!`) also work for extensionless scripts.
+The parsers read the surrounding file without running it. Merging copies
+the original text, including comments and quoting. Independent additions at
+the same position go Current first, then Incoming. Partial declarations and
+unsupported syntax use the three-way line merge. Review the result before
+staging, especially when execution order matters.
+
+Use **Current** or **Incoming** to take one side, or **Append both** to
+insert Current followed by Incoming, including duplicates. The editor
+jumps to the next unresolved block. Use **Prev** and **Next** to review
+blocks. With event animations enabled, the green
 check cycles from the click point to six pixels left, then six pixels right,
 starting fresh in each resolver. Click **Undo** or press **Ctrl+Z** to
 reverse a choice, or edit the result directly. Once the markers are gone,
-**Save & stage** validates the result and checks Python syntax before staging
-that file.
+**Save & stage** checks for remaining markers, duplicate simple YAML keys
+within a mapping and Python syntax errors before staging that file.
 
 For an ordinary merge, after all files are resolved and staged, open
 **Ctrl+K**, review the changes, enter a message and choose **Commit merge**.
 Use Git in the terminal to continue a rebase.
 
 During a rebase, **current** is the tree rebased so far and **incoming** is
-the commit being replayed. **Both** inserts current followed by incoming.
+the commit being replayed.
 After an external change, refresh the Conflicts list and reopen affected tabs.
 
 ## Headless merge agent
@@ -287,8 +315,10 @@ opencode run "Use only ratm to review the current conflicts. Preview, apply and 
 | `preview_resolution` | `{"path":"app.py","version":"…","choices":["current","incoming"]}` | Checked result and `preview_id`; no disk changes |
 | `apply_resolution` | `{"preview_id":"…","stage":true}` | Saves the exact preview and optionally stages it; only available with `--write` |
 
-Supply one choice per block (`current`, `incoming`, `both`), or replace
-`choices` with `content` containing the complete desired file. The latest
+Supply one choice per block (`current`, `incoming`, `both`, `append_both`),
+or replace `choices` with `content` containing the complete desired file.
+`both` merges independent edits; a preview with unresolved markers is
+rejected. `append_both` concatenates the two sides. The latest
 successful preview replaces the previous one in that session. If the file
 or conflict stages change, inspect and preview again. With `stage: false`
 the working file is saved but Git still lists it as unmerged. To stage it

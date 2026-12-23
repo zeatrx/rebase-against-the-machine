@@ -89,6 +89,33 @@ impl Client {
 }
 
 #[test]
+fn preview_merges_independent_yaml_keys_without_writing() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    common::conflict_file(
+        root,
+        "defaults.yml",
+        false,
+        "---\n",
+        "---\nport: 22\n",
+        "---\nhost: localhost\n",
+    )?;
+    let mut reader = Client::start(root, false);
+    let info = reader.call("inspect_conflict", json!({"path":"defaults.yml"}), false);
+    let preview = reader.call(
+        "preview_resolution",
+        json!({"path":"defaults.yml","version":info["version"],"choices":["both"]}),
+        false,
+    );
+    assert_eq!(preview["content"], "---\nport: 22\nhost: localhost\n");
+    assert_eq!(
+        fs::read_to_string(root.join("defaults.yml"))?,
+        info["working"]
+    );
+    Ok(())
+}
+
+#[test]
 fn agent_can_review_then_apply_only_the_inspected_conflict() -> anyhow::Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path();
@@ -126,6 +153,20 @@ fn agent_can_review_then_apply_only_the_inspected_conflict() -> anyhow::Result<(
     assert_eq!(info["blocks"][0]["current"], "value = 1\n");
     assert_eq!(info["blocks"][0]["incoming"], "value = 2\n");
     assert!(info["base"].as_str().unwrap().contains("value = 0"));
+    reader.call(
+        "preview_resolution",
+        json!({"path":"sample.py","version":info["version"],"choices":["both"]}),
+        true,
+    );
+    let appended = reader.call(
+        "preview_resolution",
+        json!({"path":"sample.py","version":info["version"],"choices":["append_both"]}),
+        false,
+    );
+    assert_eq!(
+        appended["content"],
+        "# café\nvalue = 1\nvalue = 2\nprint(value)\n"
+    );
     let plan = json!({"path":"sample.py","version":info["version"],"choices":["incoming"]});
     let preview = reader.call("preview_resolution", plan.clone(), false);
     assert_eq!(preview["content"], "# café\nvalue = 2\nprint(value)\n");

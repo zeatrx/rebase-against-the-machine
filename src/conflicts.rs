@@ -10,6 +10,7 @@ use std::{cell::Cell, rc::Rc};
 pub struct MergeView {
     pub gutter: sourceview5::GutterRendererText,
     panes: Vec<sourceview5::View>,
+    stages: Option<[String; 3]>,
     blocks: Vec<Block>,
     current: gtk::TextTag,
     incoming: gtk::TextTag,
@@ -27,6 +28,7 @@ pub struct MergeView {
 enum Action {
     Previous,
     Next,
+    MergeAll,
     Accept(Choice),
     Gutter(usize),
 }
@@ -273,12 +275,12 @@ impl Workbench {
         comparison.add_css_class("comparison");
         let mut panes = Vec::new();
         for (side, caption, text, color) in [
-            ("Current", snapshot.current_label, snapshot.current, OURS),
-            ("Base", "Common ancestor".into(), snapshot.base, OURS),
+            ("Current", snapshot.current_label, &snapshot.current, OURS),
+            ("Base", "Common ancestor".into(), &snapshot.base, OURS),
             (
                 "Incoming",
                 snapshot.incoming_label,
-                snapshot.incoming,
+                &snapshot.incoming,
                 THEIRS,
             ),
         ] {
@@ -325,6 +327,7 @@ impl Workbench {
             .build();
         bar.append(&compare);
         let count = label("", "strong");
+        count.set_widget_name("merge-count");
         bar.append(&count);
         let choices = row(4);
         for (title, action, class) in [
@@ -333,8 +336,22 @@ impl Workbench {
             ("Current", Action::Accept(Choice::Current), "ours"),
             ("Both", Action::Accept(Choice::Both), "both"),
             ("Incoming", Action::Accept(Choice::Incoming), "theirs"),
+            ("Append both", Action::Accept(Choice::AppendBoth), "append"),
+            ("Merge non-conflicting", Action::MergeAll, "all"),
         ] {
             let button = gtk::Button::with_label(title);
+            match action {
+                Action::Accept(Choice::Both) => button.set_tooltip_text(Some(
+                    "Merge independent edits by YAML key, Python or Bash name, or line · Leave conflicts marked",
+                )),
+                Action::Accept(Choice::AppendBoth) => button.set_tooltip_text(Some(
+                    "Insert Current followed by Incoming, including duplicate lines",
+                )),
+                Action::MergeAll => button.set_tooltip_text(Some(
+                    "Apply Both to every conflict in this file · Undo as one edit",
+                )),
+                _ => {}
+            }
             button.add_css_class(class);
             button.set_widget_name(&format!("merge-{class}"));
             button.connect_clicked(glib::clone!(
@@ -387,14 +404,14 @@ impl Workbench {
             .width_request(86)
             .build();
         gutter.set_tooltip_text(Some(
-            "Click a label to accept that version of this conflict",
+            "Current or Incoming selects a side · Both merges independent edits",
         ));
         gutter.connect_query_data(glib::clone!(#[weak] doc, move |renderer, _, line| {
             renderer.set_markup(match doc.gutter_choice(line as usize) {
                 Some(Choice::Current) => "<span size='small' weight='bold' background='#9be3c2' foreground='#163e32'> Current </span>",
                 Some(Choice::Both) => "<span size='small' weight='bold' background='#e1ca95' foreground='#4a3518'> Both </span>",
                 Some(Choice::Incoming) => "<span size='small' weight='bold' background='#accaff' foreground='#1b365e'> Incoming </span>",
-                None => "",
+                None | Some(Choice::AppendBoth) => "",
             });
         }));
         gutter.connect_query_activatable(glib::clone!(
@@ -446,6 +463,10 @@ impl Workbench {
             check_index: Cell::default(),
             gutter,
             panes,
+            stages: match (snapshot.base, snapshot.current, snapshot.incoming) {
+                (Some(base), Some(current), Some(incoming)) => Some([base, current, incoming]),
+                _ => None,
+            },
             blocks: Vec::new(),
             count,
             choices,
@@ -470,7 +491,7 @@ impl Workbench {
     fn resolve_block(&self, doc: &Document, action: Action, anchor: &gtk::Widget) {
         let buf = &doc.buffer;
         let text = buf.text(&buf.start_iter(), &buf.end_iter(), true);
-        let blocks = match merge::blocks(&text) {
+        let mut blocks = match merge::blocks(&text) {
             Ok(blocks) => blocks,
             Err(error) => return self.message("Check conflict markers", &error.to_string()),
         };
@@ -486,6 +507,7 @@ impl Workbench {
         let block = &blocks[index];
         let choice = match action {
             Action::Accept(choice) => choice,
+            Action::MergeAll => Choice::Both,
             Action::Gutter(line) => {
                 let Some(choice) = inline_choice(block, line) else {
                     return;
@@ -500,12 +522,28 @@ impl Workbench {
                 return doc.jump(blocks[target].first_line as i32 - 1);
             }
         };
-        let start = block.first_line as i32 - 1;
-        let mut a = buf.iter_at_line(start).unwrap();
-        let mut b = buf
-            .iter_at_line(block.last_line as i32)
-            .unwrap_or_else(|| buf.end_iter());
-        let replacement = block.replacement(choice);
+        let start = block.first_line - 1;
+        let all = matches!(action, Action::MergeAll);
+        if matches!(choice, Choice::Both)
+            && let Some(ui) = doc.merge.borrow().as_ref()
+            && let Some([base, current, incoming]) = &ui.stages
+        {
+            let targets = if all {
+                &mut blocks[..]
+            } else {
+                &mut blocks[index..=index]
+            };
+            merge::infer_bases(targets, base, current, incoming);
+        }
+        let edits = merge::edits(&doc.path, &text, &blocks, |i| {
+            (all || i == index).then_some(choice)
+        });
+        if edits.is_empty() {
+            doc.jump(if all { blocks[0].first_line - 1 } else { start } as i32);
+            self.status
+                .set_text("No independent changes found · Choose a side or edit the conflict");
+            return;
+        }
         if self.animations_enabled()
             && let Some(ui) = doc.merge.borrow().as_ref()
             && let Some(bounds) = anchor.compute_bounds(&self.overlay)
@@ -542,19 +580,20 @@ impl Workbench {
             crate::feedback::show(self, anchor, Some(center), true);
         }
         buf.begin_user_action();
-        buf.delete(&mut a, &mut b);
-        buf.insert(&mut a, &replacement);
+        // Work backwards so earlier line numbers survive later replacements.
+        for (block, replacement) in edits.iter().rev() {
+            let mut a = buf.iter_at_line(block.first_line as i32 - 1).unwrap();
+            let mut b = buf
+                .iter_at_line(block.last_line as i32)
+                .unwrap_or_else(|| buf.end_iter());
+            buf.delete(&mut a, &mut b);
+            buf.insert(&mut a, replacement);
+        }
         buf.end_user_action();
-        let next = if let Some(next) = blocks.get(index + 1) {
-            start
-                + replacement.lines().count() as i32
-                + (next.first_line - block.last_line - 1) as i32
-        } else if blocks.len() > 1 {
-            blocks[0].first_line as i32 - 1
-        } else {
-            start
-        };
-        doc.jump(next);
+        let text = buf.text(&buf.start_iter(), &buf.end_iter(), true);
+        let remaining = merge::blocks(&text).unwrap_or_default();
+        let next = selected(&remaining, if all { 0 } else { start });
+        doc.jump(remaining.get(next).unwrap_or(edits[0].0).first_line as i32 - 1);
     }
 
     pub fn stage_resolution(self: &Rc<Self>, doc: &Rc<Document>) {

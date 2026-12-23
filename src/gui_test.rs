@@ -590,9 +590,12 @@ fn edit_save_and_run() {
     assert!(conflict.text().contains("<<<<<<<"));
     button("merge-undo").emit_clicked();
     settings.set_gtk_enable_animations(false);
+    let unresolved = conflict.text();
     click(second + 4);
     assert!(reaction("feedback-check").is_none());
     assert_eq!(ide.logo.opacity(), 1.);
+    assert_eq!(conflict.text(), unresolved);
+    button("merge-append").emit_clicked();
     assert!(
         conflict
             .text()
@@ -604,6 +607,8 @@ fn edit_save_and_run() {
     click(3);
     assert!(reaction("feedback-check").is_none());
     assert_eq!(ide.logo.opacity(), 1.);
+    assert_eq!(conflict.text(), unresolved);
+    button("merge-append").emit_clicked();
     assert!(conflict.text().contains("value = 1\nvalue = 2"));
     button("merge-undo").emit_clicked();
     assert!(conflict.text().contains("<<<<<<<"));
@@ -675,6 +680,63 @@ fn edit_save_and_run() {
     capture(&panel, "target/git.png");
     panel.close();
     window.close();
+}
+
+#[test]
+#[ignore = "requires a graphical session"]
+fn smart_merge() {
+    if !isolated_gtk_test() {
+        return;
+    }
+    gtk::init().unwrap();
+    let app = application();
+    app.register(gio::Cancellable::NONE).unwrap();
+    let projects = ProjectWindow::attach(&app);
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    common::conflict_with(
+        root,
+        false,
+        "x = 0\ny = 0\n",
+        "x = 1\ny = 0\n",
+        "x = 0\ny = 2\n",
+    )
+    .unwrap();
+    let path = root.join("sample.py");
+    let first = fs::read_to_string(&path).unwrap();
+    let second = "<<<<<<< ours\na = 1\n||||||| base\n=======\nb = 2\n>>>>>>> theirs\n";
+    let last = "<<<<<<< ours\nz = 1\n=======\nz = 2\n>>>>>>> theirs\n";
+    let original = format!("{first}{second}{last}");
+    fs::write(&path, &original).unwrap();
+    let ide = projects.start(
+        &app,
+        root,
+        Appearance::new(root.join("settings.json"), None),
+    );
+    ide.open_conflict("sample.py");
+    let doc = ide.active().unwrap();
+    let control = |name| find_control(doc.page.upcast_ref(), name).unwrap();
+    let click = |name| {
+        control(name)
+            .downcast::<gtk::Button>()
+            .unwrap()
+            .emit_clicked()
+    };
+    let count = control("merge-count").downcast::<gtk::Label>().unwrap();
+    let context = &glib::MainContext::default();
+    click("merge-both");
+    wait_until(context, || count.text() == "Conflict 1 / 2");
+    assert_eq!(doc.text(), format!("x = 1\ny = 2\n{second}{last}"));
+    click("merge-undo");
+    wait_until(context, || count.text().ends_with("/ 3"));
+    click("merge-all");
+    wait_until(context, || count.text() == "Conflict 1 / 1");
+    assert_eq!(doc.text(), format!("x = 1\ny = 2\na = 1\nb = 2\n{last}"));
+    assert!(!control("merge-stage").is_sensitive());
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    click("merge-undo");
+    assert_eq!(doc.text(), original);
+    ide.window.upgrade().unwrap().close();
 }
 
 #[test]

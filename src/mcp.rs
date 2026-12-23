@@ -29,7 +29,9 @@ struct Preview {
     path: String,
     /// Opaque version from inspect_conflict.
     version: String,
-    /// One choice per block in order. Both means current followed by incoming.
+    /// One choice per block. `both` merges independent YAML keys, Python or
+    /// Bash declarations and line edits. `append_both` inserts current followed
+    /// by incoming. Unresolved markers fail validation.
     choices: Option<Vec<Choice>>,
     /// Alternatively, supply the entire resolved file, including surrounding code.
     content: Option<String>,

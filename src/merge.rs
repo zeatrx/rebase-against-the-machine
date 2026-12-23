@@ -8,6 +8,10 @@ use std::{
     process::{Command, Stdio},
 };
 
+mod combine;
+mod syntax;
+pub use combine::infer_bases;
+
 const LIMIT: usize = 512 * 1024;
 
 pub fn open(root: &Path) -> Result<Repository> {
@@ -173,6 +177,10 @@ pub fn inspect(root: &Path, path: &str) -> Result<Conflict> {
     let current = read_stage(&repo, stages.our, &mut version)?;
     let incoming = read_stage(&repo, stages.their, &mut version)?;
     version.update(working.as_bytes());
+    let mut blocks = blocks(&working)?;
+    if let (Some(base), Some(current), Some(incoming)) = (&base, &current, &incoming) {
+        infer_bases(&mut blocks, base, current, incoming);
+    }
     Ok(Conflict {
         path: path.into(),
         version: version.finalize().to_hex().to_string(),
@@ -181,7 +189,7 @@ pub fn inspect(root: &Path, path: &str) -> Result<Conflict> {
         base,
         current,
         incoming,
-        blocks: blocks(&working)?,
+        blocks,
         working,
     })
 }
@@ -193,6 +201,7 @@ pub enum Choice {
     Current,
     Incoming,
     Both,
+    AppendBoth,
 }
 
 #[derive(Serialize)]
@@ -202,9 +211,20 @@ pub struct Block {
     pub current: String,
     pub incoming: String,
     #[serde(skip)]
+    base: Option<String>,
+    #[serde(skip)]
+    markers: Markers,
+    #[serde(skip)]
     start: usize,
     #[serde(skip)]
     end: usize,
+}
+
+struct Markers {
+    start: String,
+    ancestor: Option<String>,
+    separator: String,
+    end: String,
 }
 
 impl Block {
@@ -212,7 +232,8 @@ impl Block {
         match choice {
             Choice::Current => self.current.clone(),
             Choice::Incoming => self.incoming.clone(),
-            Choice::Both => format!("{}{}", self.current, self.incoming),
+            Choice::Both => self.combine(),
+            Choice::AppendBoth => format!("{}{}", self.current, self.incoming),
         }
     }
 }
@@ -251,15 +272,22 @@ pub fn blocks(text: &str) -> Result<Vec<Block>> {
             };
             ensure!(width == size, "Mismatched conflict marker widths");
             match kind {
-                b'|' if ancestor.is_none() && separator.is_none() => ancestor = Some(pos),
+                b'|' if ancestor.is_none() && separator.is_none() => ancestor = Some((pos, offset)),
                 b'=' if separator.is_none() => separator = Some((pos, offset)),
                 b'>' => {
                     let (middle, right) = separator.context("Missing conflict separator")?;
                     result.push(Block {
                         first_line: line_no + 1,
                         last_line: last + 1,
-                        current: text[left..ancestor.unwrap_or(middle)].into(),
+                        current: text[left..ancestor.map_or(middle, |(pos, _)| pos)].into(),
                         incoming: text[right..pos].into(),
+                        base: ancestor.map(|(_, after)| text[after..middle].into()),
+                        markers: Markers {
+                            start: text[start..left].into(),
+                            ancestor: ancestor.map(|(a, b)| text[a..b].into()),
+                            separator: text[middle..right].into(),
+                            end: line.into(),
+                        },
                         start,
                         end: offset,
                     });
@@ -272,6 +300,32 @@ pub fn blocks(text: &str) -> Result<Vec<Block>> {
     Ok(result)
 }
 
+// GTK edits the live buffer; MCP assembles a preview from the same edits.
+pub fn edits<'a>(
+    path: &Path,
+    text: &str,
+    blocks: &'a [Block],
+    choose: impl Fn(usize) -> Option<Choice>,
+) -> Vec<(&'a Block, String)> {
+    let views = std::cell::OnceCell::new();
+    blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(i, block)| {
+            let choice = choose(i)?;
+            let replacement = match choice {
+                Choice::Both if block.base.is_some() && block.current != block.incoming => views
+                    .get_or_init(|| syntax::Views::new(path, text, blocks))
+                    .as_ref()
+                    .and_then(|views| views.combine(i, block))
+                    .unwrap_or_else(|| block.combine()),
+                _ => block.replacement(choice),
+            };
+            (text[block.start..block.end] != replacement).then_some((block, replacement))
+        })
+        .collect()
+}
+
 impl Conflict {
     pub fn resolve(&self, choices: &[Choice]) -> Result<String> {
         ensure!(
@@ -280,9 +334,11 @@ impl Conflict {
         );
         let mut result = String::new();
         let mut offset = 0;
-        for (block, &choice) in self.blocks.iter().zip(choices) {
+        for (block, replacement) in edits(Path::new(&self.path), &self.working, &self.blocks, |i| {
+            Some(choices[i])
+        }) {
             result.push_str(&self.working[offset..block.start]);
-            result.push_str(&block.replacement(choice));
+            result.push_str(&replacement);
             offset = block.end;
         }
         result.push_str(&self.working[offset..]);
@@ -304,6 +360,7 @@ pub fn validate(path: &str, text: &str) -> Result<()> {
     if let Some(line) = first_marker_line(text) {
         bail!("Unresolved conflict marker at line {line}");
     }
+    syntax::check_yaml_keys(Path::new(path), text)?;
     if path.ends_with(".py") || path.ends_with(".pyi") {
         let mut child = Command::new("python3")
             .args([

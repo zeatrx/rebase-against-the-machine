@@ -55,5 +55,5 @@ if [ "$status" -ne 1 ] || [ "$(git diff --name-only --diff-filter=U)" != "$(prin
 fi
 
 printf '\nConflicts ready! Open %s and press Alt+9.\n' "$PWD"
-echo 'Try Current and Incoming in cafe.py, then Both in specials.py.'
+echo 'Try Current and Incoming in cafe.py, then Append both in specials.py.'
 echo 'After saving and staging both files, run python3 cafe.py to see your menu.'
