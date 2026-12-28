@@ -528,7 +528,8 @@ impl Appearance {
             Wrap::Never => false,
             Wrap::Auto => narrow,
         };
-        view.set_wrap_mode(if wrap {
+        // All three merge panes need one display row per source line.
+        view.set_wrap_mode(if wrap && !view.has_css_class("merge-code") {
             gtk::WrapMode::WordChar
         } else {
             gtk::WrapMode::None

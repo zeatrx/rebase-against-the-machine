@@ -207,16 +207,22 @@ that works without a terminal prompt.
 
 Open the root of a Git working tree that already has conflicts. Opening a
 file with Git conflict markers brings up the resolver automatically. Press
-**Alt+9** to see all unmerged files. Compare the current version, common ancestor and
-incoming version above the editable working file. Drag the horizontal grip
-above the toolbar up or down to resize the comparison. Click **Compare** to
-hide or show it.
+**Alt+9** to see all unmerged files. The resolver shows three panes:
+**Current** on the left, **Result** in the center and **Incoming** on the
+right. The sides are read-only. Edit **Result** to prepare the file you
+want to stage. Drag either vertical divider to adjust the widths.
 
-Click **Both** in the left margin or toolbar to combine independent
-edits in one block. It compares each side with **Base**, keeps shared lines
-once and leaves incompatible edits marked for review. If the ancestor
-cannot be matched reliably, differing versions stay marked. **Merge
-non-conflicting** does this for the whole file in one undoable edit.
+Scroll **Result** vertically to move both sides with it. Matching lines
+stay aligned as you edit, accept changes or undo. Extra space between lines
+is for display only. Long lines scroll horizontally in each pane; your
+usual wrapping preference resumes when you leave the resolver.
+
+Click **Both** in the center pane’s margin or the toolbar to combine
+independent edits in one block. The resolver compares each side with
+Git’s common ancestor, keeps shared lines once and leaves incompatible
+edits marked for review. If the ancestor cannot be matched reliably,
+differing versions stay marked. **Merge non-conflicting** does this for
+the whole file in one undoable edit.
 
 For example, if both branches add a different setting under `slurm_user`
 at the same location, **Both** keeps both settings under one `slurm_user`

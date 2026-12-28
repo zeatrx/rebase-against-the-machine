@@ -62,11 +62,13 @@ window.workbench, .dialog, window.preferences {
 .workbench button.diagnostic { background: $danger1a; border-radius: 0; padding: 8px 14px; }
 .workbench button.diagnostic:hover { background: $danger2e; }
 .workbench .problem { color: $danger; }
-.workbench .comparison { background: $header; padding: 8px 8px 0; }
+.workbench .comparison { background: $header; padding: 7px 10px; border-bottom: 2px solid $accent; }
+.workbench .comparison.ours { border-color: #36b97d; }
+.workbench .comparison.theirs { border-color: #5292ff; }
 .workbench .comparison .muted { font-size: 0.9em; }
 .workbench paned.merge-split > separator {
-  min-height: 10px;
-  background: linear-gradient($muted, $muted) center / 48px 3px no-repeat, $header;
+  min-width: 5px;
+  background: $surface;
 }
 .workbench paned.merge-split > separator:hover { background: $accent88; }
 .workbench .bar button:checked { background: $accent28; color: $accent; }
@@ -84,8 +86,7 @@ window.workbench, .dialog, window.preferences {
   background: $background;
   color: $text;
 }
-.workbench .console textview, .workbench .console textview text,
-.workbench .comparison textview, .workbench .comparison textview text { font-size: $small; }
+.workbench .console textview, .workbench .console textview text { font-size: $small; }
 .workbench textview text selection, .preferences textview text selection { background: $accent; color: $contrast; }
 .workbench entry, .workbench searchentry, .dialog entry {
   background: $header;

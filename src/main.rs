@@ -392,6 +392,7 @@ impl Workbench {
         self.footer.set_visible(prefs.status_bar);
         for doc in self.docs.borrow().iter() {
             self.configure_vim(doc, prefs.vim);
+            doc.queue_merge_update();
         }
         if let Some(doc) = self.active() {
             self.position.set_text(&doc.position());

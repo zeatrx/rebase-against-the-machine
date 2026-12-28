@@ -13,7 +13,9 @@ pub struct Document {
     pub view: source::View,
     pub buffer: source::Buffer,
     pub page: gtk::Box,
-    pub merge_split: gtk::Paned,
+    pub merge_left: gtk::Paned,
+    pub merge_right: gtk::Paned,
+    pub result: gtk::Box,
     pub merge_panel: gtk::Box,
     pub merge: RefCell<Option<MergeView>>,
     pub tab: gtk::Box,
@@ -62,19 +64,21 @@ impl Document {
         settings.set_wrap_around(true);
         let search = source::SearchContext::new(&buffer, Some(&settings));
         let page = column(0);
-        let merge_split = gtk::Paned::new(gtk::Orientation::Vertical);
-        merge_split.add_css_class("merge-split");
-        merge_split.set_wide_handle(true);
-        merge_split.set_resize_start_child(false);
-        merge_split.set_shrink_start_child(false);
-        merge_split.set_shrink_end_child(false);
-        merge_split.set_position(230);
-        let result = column(0);
         let merge_panel = column(0);
-        result.append(&merge_panel);
+        page.append(&merge_panel);
+        let merge_left = gtk::Paned::new(gtk::Orientation::Horizontal);
+        let merge_right = gtk::Paned::new(gtk::Orientation::Horizontal);
+        for split in [&merge_left, &merge_right] {
+            split.add_css_class("merge-split");
+            split.set_wide_handle(true);
+            split.set_shrink_start_child(false);
+            split.set_shrink_end_child(false);
+        }
+        let result = column(0);
         result.append(&scroll(&view));
-        merge_split.set_end_child(Some(&result));
-        page.append(&merge_split);
+        merge_right.set_start_child(Some(&result));
+        merge_left.set_end_child(Some(&merge_right));
+        page.append(&merge_left);
         let diagnostic = gtk::Button::new();
         diagnostic.add_css_class("diagnostic");
         diagnostic.set_visible(false);
@@ -102,7 +106,9 @@ impl Document {
             view,
             buffer,
             page,
-            merge_split,
+            merge_left,
+            merge_right,
+            result,
             merge_panel,
             merge: RefCell::default(),
             tab,
@@ -139,6 +145,14 @@ impl Document {
             doc,
             move |_| doc.focus_merge_block()
         ));
+        doc.view
+            .vadjustment()
+            .unwrap()
+            .connect_value_changed(glib::clone!(
+                #[weak]
+                doc,
+                move |adjustment| doc.sync_merge_scroll(adjustment.value())
+            ));
         doc
     }
 

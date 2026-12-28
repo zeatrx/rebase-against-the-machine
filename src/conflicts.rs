@@ -7,9 +7,13 @@ use crate::{
 use sourceview5::{gio, glib, gtk, prelude::*};
 use std::{cell::Cell, rc::Rc};
 
+mod alignment;
+
 pub struct MergeView {
     pub gutter: sourceview5::GutterRendererText,
-    panes: Vec<sourceview5::View>,
+    sides: [sourceview5::View; 2],
+    alignment: alignment::Alignment,
+    heading: gtk::Box,
     stages: Option<[String; 3]>,
     blocks: Vec<Block>,
     current: gtk::TextTag,
@@ -72,15 +76,42 @@ fn highlight(buf: &gtk::TextBuffer, tag: &gtk::TextTag, start: usize, end: usize
 const OURS: &str = "rgba(36, 185, 125, 0.19)";
 const THEIRS: &str = "rgba(82, 146, 255, 0.22)";
 
+fn heading(title: &str, caption: &str, class: &str) -> gtk::Box {
+    let heading = row(8);
+    heading.add_css_class("comparison");
+    heading.add_css_class(class);
+    heading.append(&label(title, "strong"));
+    let detail = flexible(caption, "muted");
+    detail.set_tooltip_text(Some(caption));
+    heading.append(&detail);
+    heading
+}
+
 impl Document {
-    fn close_merge(&self) {
-        if let Some(ui) = self.merge.take() {
+    fn close_merge(&self, appearance: &crate::Appearance) {
+        if let Some(mut ui) = self.merge.take() {
+            ui.alignment.clear(&self.view, &ui.sides);
             self.page.remove_controller(&ui.click);
             ViewExt::gutter(&self.view, gtk::TextWindowType::Left).remove(&ui.gutter);
             self.buffer.tag_table().remove(&ui.current);
             self.buffer.tag_table().remove(&ui.incoming);
-            self.merge_split.set_start_child(gtk::Widget::NONE);
+            self.merge_left.set_start_child(gtk::Widget::NONE);
+            self.merge_right.set_end_child(gtk::Widget::NONE);
+            self.result.remove(&ui.heading);
+            self.view.remove_css_class("merge-code");
+            appearance.wrap_view(&self.view, self.view.has_css_class("narrow"));
             clear(&self.merge_panel);
+        }
+    }
+
+    pub fn sync_merge_scroll(&self, value: f64) {
+        // GTK can change the scroll range while we update the alignment tags.
+        if let Ok(state) = self.merge.try_borrow()
+            && let Some(ui) = state.as_ref()
+        {
+            for view in &ui.sides {
+                view.vadjustment().unwrap().set_value(value);
+            }
         }
     }
 
@@ -147,13 +178,16 @@ impl Document {
             } else {
                 "Check markers"
             });
-            for view in &ui.panes {
+            for view in &ui.sides {
                 let buf = view.buffer();
                 let tag = buf.tag_table().lookup("change").unwrap();
                 buf.remove_tag(&tag, &buf.start_iter(), &buf.end_iter());
             }
         }
+        ui.alignment
+            .update(&self.view, &ui.sides, &text, &ui.blocks);
         drop(state);
+        self.sync_merge_scroll(self.view.vadjustment().unwrap().value());
         self.focus_merge_block();
     }
 
@@ -174,39 +208,31 @@ impl Document {
         ui.count
             .set_text(&format!("Conflict {} / {}", index + 1, ui.blocks.len()));
         let block = &ui.blocks[index];
-        let mut anchor = block.first_line - 1;
-        for (i, view) in ui.panes.iter().enumerate() {
+        for (side, (view, target)) in ui
+            .sides
+            .iter()
+            .zip([&block.current, &block.incoming])
+            .enumerate()
+        {
             let buf = view.buffer();
-            let target = match i {
-                0 => Some(&block.current),
-                2 => Some(&block.incoming),
-                _ => None,
-            };
             let tag = buf.tag_table().lookup("change").unwrap();
             buf.remove_tag(&tag, &buf.start_iter(), &buf.end_iter());
-            if let Some(target) = target.filter(|s| !s.is_empty()) {
-                // Marker lines and previously resolved blocks shift the working
-                // file. Only paint an exact line match in the read-only version.
-                let text = buf.text(&buf.start_iter(), &buf.end_iter(), true);
-                let mut offset = 0;
-                let found = text
-                    .split_inclusive('\n')
-                    .enumerate()
-                    .filter_map(|(n, line)| {
-                        let start = offset;
-                        offset += line.len();
-                        text[start..].starts_with(target.as_str()).then_some(n)
-                    })
-                    .min_by_key(|n| n.abs_diff(anchor));
-                if let Some(found) = found {
-                    anchor = found;
-                    highlight(&buf, &tag, found, found + target.lines().count());
+            let len = target.lines().count();
+            let line = if side == 0 {
+                block.first_line
+            } else {
+                block.last_line - 1 - len
+            };
+            if len > 0
+                && let Some(start) = ui.alignment.side_line(side, line)
+                && let Some(first) = buf.iter_at_line(start as i32)
+            {
+                let last = buf
+                    .iter_at_line((start + len) as i32)
+                    .unwrap_or_else(|| buf.end_iter());
+                if buf.text(&first, &last, true).as_str() == target {
+                    buf.apply_tag(&tag, &first, &last);
                 }
-            }
-            let line = (anchor as i32).min(buf.line_count() - 1);
-            if let Some(iter) = buf.iter_at_line(line) {
-                buf.place_cursor(&iter);
-                view.scroll_to_mark(&buf.get_insert(), 0., true, 0., 0.35);
             }
         }
     }
@@ -269,63 +295,83 @@ impl Workbench {
                 "Keep a copy of any edits, then close and reopen this tab.",
             );
         }
-        doc.close_merge();
-        let comparison = row(1);
-        comparison.set_homogeneous(true);
-        comparison.add_css_class("comparison");
-        let mut panes = Vec::new();
-        for (side, caption, text, color) in [
-            ("Current", snapshot.current_label, &snapshot.current, OURS),
-            ("Base", "Common ancestor".into(), &snapshot.base, OURS),
-            (
-                "Incoming",
-                snapshot.incoming_label,
-                &snapshot.incoming,
-                THEIRS,
-            ),
-        ] {
-            let pane = column(5);
-            let heading = row(8);
-            heading.append(&label(side, "strong"));
-            let title = flexible(&caption, "muted");
-            title.set_tooltip_text(Some(&caption));
-            heading.append(&title);
-            pane.append(&heading);
+        doc.close_merge(&self.appearance);
+        let side = |title: &str, caption: &str, text: Option<&str>, class: &str, color: &str| {
+            let pane = column(0);
+            pane.append(&heading(title, caption, class));
             let buffer = sourceview5::Buffer::new(None);
             buffer.set_language(doc.buffer.language().as_ref());
-            buffer.set_text(&text.as_deref().unwrap_or("(absent)").replace("\r\n", "\n"));
+            buffer.set_text(&text.unwrap_or("(absent)").replace("\r\n", "\n"));
             buffer.tag_table().add(
                 &gtk::TextTag::builder()
                     .name("change")
-                    .paragraph_background_rgba(&gtk::gdk::RGBA::parse(color).unwrap())
+                    .background_rgba(&gtk::gdk::RGBA::parse(color).unwrap())
                     .build(),
             );
             let view = sourceview5::View::with_buffer(&buffer);
+            view.set_widget_name(&format!("merge-{class}-view"));
+            view.add_css_class("merge-code");
             view.set_editable(false);
             view.set_cursor_visible(false);
             view.set_monospace(true);
             self.appearance.style_view(&view);
             view.set_left_margin(8);
             let scrolled = scroll(&view);
-            scrolled.set_min_content_height(58);
+            scrolled.vadjustment().connect_changed(glib::clone!(
+                #[weak]
+                doc,
+                move |side| side.set_value(doc.view.vadjustment().unwrap().value())
+            ));
             pane.append(&scrolled);
-            panes.push(view);
-            comparison.append(&pane);
-        }
-        doc.merge_split.set_start_child(Some(&comparison));
+            (pane, view)
+        };
+        let (left, current) = side(
+            "Current",
+            &snapshot.current_label,
+            snapshot.current.as_deref(),
+            "ours",
+            OURS,
+        );
+        let (right, incoming) = side(
+            "Incoming",
+            &snapshot.incoming_label,
+            snapshot.incoming.as_deref(),
+            "theirs",
+            THEIRS,
+        );
+        let heading = heading(
+            "Result",
+            &format!("{} · Editable", name(&doc.path)),
+            "result",
+        );
+        doc.result.prepend(&heading);
+        doc.view.add_css_class("merge-code");
+        doc.view.set_wrap_mode(gtk::WrapMode::None);
+        doc.merge_left.set_start_child(Some(&left));
+        doc.merge_right.set_end_child(Some(&right));
+        // Give the center extra room for the choice gutter once allocated.
+        left.add_tick_callback(glib::clone!(
+            #[weak]
+            doc,
+            #[upgrade_or]
+            glib::ControlFlow::Break,
+            move |_, _| {
+                let width = doc.merge_left.width();
+                if width == 0 || doc.view.height() == 0 {
+                    return glib::ControlFlow::Continue;
+                }
+                let outer = (width - 100).max(0) / 3;
+                doc.merge_left.set_position(outer);
+                doc.merge_right.set_position(width - 2 * outer - 10);
+                doc.queue_merge_update();
+                // The initial jump may precede the editor's first allocation.
+                doc.view
+                    .scroll_to_mark(&doc.buffer.get_insert(), 0.1, true, 0., 0.35);
+                glib::ControlFlow::Break
+            }
+        ));
         let bar = row(7);
         bar.add_css_class("bar");
-        let compare = gtk::ToggleButton::with_label("Compare");
-        compare.set_widget_name("toggle-compare");
-        compare.set_tooltip_text(Some(
-            "Show or hide Git versions · Drag the divider to resize",
-        ));
-        compare.set_active(!self.compact.get());
-        compare
-            .bind_property("active", &comparison, "visible")
-            .sync_create()
-            .build();
-        bar.append(&compare);
         let count = label("", "strong");
         count.set_widget_name("merge-count");
         bar.append(&count);
@@ -462,7 +508,9 @@ impl Workbench {
             point,
             check_index: Cell::default(),
             gutter,
-            panes,
+            sides: [current, incoming],
+            heading,
+            alignment: alignment::Alignment::new(&doc.view),
             stages: match (snapshot.base, snapshot.current, snapshot.incoming) {
                 (Some(base), Some(current), Some(incoming)) => Some([base, current, incoming]),
                 _ => None,
@@ -631,7 +679,7 @@ impl Workbench {
                 Ok(Ok(text)) => {
                     let previous = doc.saved_text();
                     doc.record_save(text);
-                    doc.close_merge();
+                    doc.close_merge(&ide.appearance);
                     ide.status.set_text(&format!("Staged {}", name(&doc.path)));
                     if previous != doc.text() {
                         ide.remember(&doc, &previous);

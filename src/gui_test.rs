@@ -523,7 +523,7 @@ fn edit_save_and_run() {
     ide.console.panel.set_visible(false);
     ide.open_file(&path);
     let conflict = ide.active().unwrap();
-    assert!(conflict.merge_split.start_child().is_some());
+    assert!(conflict.merge_left.start_child().is_some());
     window.lookup_action("conflicts").unwrap().activate(None);
     ide.open_conflict("sample.py");
     assert!(Rc::ptr_eq(&conflict, &ide.active().unwrap()));
@@ -536,21 +536,22 @@ fn edit_save_and_run() {
     context.block_on(glib::timeout_future(Duration::from_millis(150)));
     let control = |name| find_control(conflict.page.upcast_ref(), name).unwrap();
     let button = |name| control(name).downcast::<gtk::Button>().unwrap();
-    let compare = control("toggle-compare")
-        .downcast::<gtk::ToggleButton>()
+    let left = control("merge-ours-view")
+        .downcast::<sourceview5::View>()
         .unwrap();
-    let split = &conflict.merge_split;
-    let versions = split.start_child().unwrap();
-    compare.set_active(false);
-    assert!(!versions.is_visible());
-    compare.set_active(true);
-    split.set_position(145);
-    wait_until(&context, || {
-        versions.height() > 0 && versions.height() <= 145
-    });
-    let small = versions.height();
-    split.set_position(245);
-    wait_until(&context, || versions.height() > small);
+    let right = control("merge-theirs-view")
+        .downcast::<sourceview5::View>()
+        .unwrap();
+    assert!(!left.is_editable() && conflict.view.is_editable() && !right.is_editable());
+    let bounds = |v: &sourceview5::View| v.compute_bounds(&conflict.page).unwrap();
+    assert!(bounds(&left).x() < bounds(&conflict.view).x());
+    assert!(bounds(&conflict.view).x() < bounds(&right).x());
+    assert_eq!(bounds(&left).y(), bounds(&conflict.view).y());
+    assert_eq!(bounds(&right).y(), bounds(&conflict.view).y());
+    let width = left.width();
+    conflict.merge_left.set_position(width - 40);
+    wait_until(&context, || left.width() < width);
+    conflict.merge_left.set_position(width);
     assert!(!button("merge-stage").is_sensitive());
     button("merge-next").emit_clicked();
     let line = || {
@@ -654,7 +655,9 @@ fn edit_save_and_run() {
     assert!(conflict.vim.borrow().is_none());
     wait_until(&context, || !conflict.dirty());
     assert!(conflict.vim.borrow().is_some());
-    assert!(split.start_child().is_none());
+    assert!(conflict.merge_left.start_child().is_none());
+    assert!(conflict.merge_right.end_child().is_none());
+    assert_eq!(conflict.view.wrap_mode(), main.view.wrap_mode());
     assert!(
         workspace::merge::status(&root)
             .unwrap()
@@ -679,6 +682,125 @@ fn edit_save_and_run() {
     context.block_on(glib::timeout_future(Duration::from_millis(150)));
     capture(&panel, "target/git.png");
     panel.close();
+    window.close();
+}
+
+#[test]
+#[ignore = "requires a graphical session"]
+fn merge_scroll() {
+    if !isolated_gtk_test() {
+        return;
+    }
+    gtk::init().unwrap();
+    let app = application();
+    app.register(gio::Cancellable::NONE).unwrap();
+    let projects = ProjectWindow::attach(&app);
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let context = &glib::MainContext::default();
+    let file = |value: &str| {
+        (0..160)
+            .map(|i| {
+                if i == 54 {
+                    value.to_owned()
+                } else {
+                    format!("line_{i} = {i}\n")
+                }
+            })
+            .collect::<String>()
+    };
+    common::conflict_with(
+        root,
+        false,
+        &file("value = 0\n"),
+        &file("value = 1\n"),
+        &file("value = 2\nother = 3\nmore = 4\n"),
+    )
+    .unwrap();
+    let appearance = Appearance::new(root.join("settings.json"), None);
+    let ide = projects.start(&app, root, appearance.clone());
+    ide.open_conflict("sample.py");
+    let window = ide.window.upgrade().unwrap();
+    let doc = ide.active().unwrap();
+    let control = |name| find_control(doc.page.upcast_ref(), name).unwrap();
+    let left = control("merge-ours-view")
+        .downcast::<sourceview5::View>()
+        .unwrap();
+    let right = control("merge-theirs-view")
+        .downcast::<sourceview5::View>()
+        .unwrap();
+    let click = |name| {
+        control(name)
+            .downcast::<gtk::Button>()
+            .unwrap()
+            .emit_clicked()
+    };
+    let scroll = doc.view.vadjustment().unwrap();
+    let y = |view: &sourceview5::View, needle: &str| {
+        let iter = view
+            .buffer()
+            .start_iter()
+            .forward_search(needle, gtk::TextSearchFlags::TEXT_ONLY, None)
+            .unwrap()
+            .0;
+        view.buffer_to_window_coords(
+            gtk::TextWindowType::Widget,
+            0,
+            view.iter_location(&iter).y(),
+        )
+        .1
+    };
+    let aligned = |needle| {
+        let positions = [&left, &doc.view, &right].map(|view| y(view, needle));
+        assert!(
+            positions[0].abs_diff(positions[1]) <= 1 && positions[1].abs_diff(positions[2]) <= 1,
+            "{needle}: {positions:?}"
+        );
+    };
+    let settle = || context.block_on(glib::timeout_future(Duration::from_millis(350)));
+    wait_until(context, || {
+        scroll.page_size() > 0. && scroll.upper() > 2. * scroll.page_size()
+    });
+    settle();
+    let original = doc.text();
+    assert!(!doc.dirty());
+    assert!((0..doc.view.height()).contains(&y(&doc.view, "value = 1")));
+    scroll.set_value(scroll.value() + f64::from(y(&doc.view, "line_50")) - 40.);
+    settle();
+    assert!(y(&doc.view, "line_50").abs_diff(40) <= 1);
+    capture(window.upcast_ref(), "target/merge-scroll.png");
+    aligned("line_50");
+    aligned("line_56");
+    assert_eq!(y(&left, "value = 1"), y(&doc.view, "value = 1"));
+    assert_eq!(y(&right, "more = 4"), y(&doc.view, "more = 4"));
+    scroll.set_value(scroll.value() + 850.);
+    settle();
+    aligned("line_98");
+    click("merge-ours");
+    settle();
+    aligned("line_56");
+    assert_eq!(doc.text(), file("value = 1\n"));
+    doc.buffer.begin_user_action();
+    doc.buffer
+        .insert(&mut doc.buffer.start_iter(), "# new\n# lines\n");
+    doc.buffer.end_user_action();
+    settle();
+    aligned("line_56");
+    click("merge-undo");
+    click("merge-undo");
+    settle();
+    assert_eq!(doc.text(), original);
+    aligned("line_56");
+    appearance.change(|p| {
+        p.size = 21;
+        p.compact = true;
+        p.wrap = Wrap::Always;
+    });
+    settle();
+    aligned("line_56");
+    scroll.set_value(scroll.upper() - scroll.page_size());
+    settle();
+    aligned("line_159");
     window.close();
 }
 
